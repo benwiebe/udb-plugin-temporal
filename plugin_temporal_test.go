@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/benwiebe/udb-plugin-library/types"
 )
@@ -63,7 +64,7 @@ func TestExampleConfigurationInitializesAndRendersAllBoards(t *testing.T) {
 		if err := b.Init(entry.Config, datasources[entry.Datasource], types.BoardDimensions{Width: config.Display.Width, Height: config.Display.Height}); err != nil {
 			t.Fatalf("%s: %v", entry.BoardID, err)
 		}
-		frame := b.(types.DynamicBoard).Render()
+		frame := b.(types.DynamicBoard).Render(types.RenderContext{Now: time.Now()})
 		if frame.Img == nil || frame.Duration <= 0 || frame.Img.Bounds().Dx() != config.Display.Width || frame.Img.Bounds().Dy() != config.Display.Height {
 			t.Fatalf("invalid %s frame", entry.BoardID)
 		}

@@ -73,7 +73,7 @@ func render() error {
 		if err := example.board.Init(json.RawMessage(example.config), example.ds, example.dims); err != nil {
 			return fmt.Errorf("%s: %w", example.name, err)
 		}
-		img := example.board.Render().Img
+		img := example.board.Render(types.RenderContext{Now: now}).Img
 		scale := 8
 		if example.dims.Width > 64 {
 			scale = 4

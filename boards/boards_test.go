@@ -42,7 +42,6 @@ func TestUpcomingEventsTimeTransitionsAndProviderIndependence(t *testing.T) {
 	if err := b.Init(json.RawMessage(`{"timezone":"UTC"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
-	b.now = func() time.Time { return now }
 	if lines := b.lines(now); lines[0].text != "Today 09:00" || lines[1].text != "Planning" {
 		t.Fatalf("future event: %+v", lines)
 	}
@@ -54,7 +53,7 @@ func TestUpcomingEventsTimeTransitionsAndProviderIndependence(t *testing.T) {
 	if lines := b.lines(now); len(lines) != 1 || lines[0].text != "No events" {
 		t.Fatalf("ended event should disappear without a poll: %+v", lines)
 	}
-	if frame := b.Render(); frame.Duration != time.Second || frame.Img.Bounds() != image.Rect(0, 0, 64, 32) {
+	if frame := b.Render(types.RenderContext{Now: now}); frame.Duration != time.Second || frame.Img.Bounds() != image.Rect(0, 0, 64, 32) {
 		t.Fatalf("bad frame: %+v", frame)
 	}
 }
@@ -103,7 +102,7 @@ func TestUpcomingEventsWrapsTitlesAndFitsList(t *testing.T) {
 		if !strings.Contains(lines[len(lines)-1].text, "event") && dims.Width == 128 {
 			t.Fatalf("second event missing: %+v", lines)
 		}
-		assertPadding(t, b.Render().Img, 2, color.Black)
+		assertPadding(t, b.Render(types.RenderContext{Now: time.Now()}).Img, 2, color.Black)
 	}
 }
 
@@ -182,7 +181,7 @@ func TestCountdownLabelScaleAndLayout(t *testing.T) {
 	if b.cachedLabelHeight > b.cachedCountdownHeight {
 		t.Fatal("default label should not be larger than the countdown")
 	}
-	assertPadding(t, b.Render().Img, 2, color.Black)
+	assertPadding(t, b.Render(types.RenderContext{Now: time.Now()}).Img, 2, color.Black)
 }
 
 func TestCountdownRefreshesAtExpiryWithoutSeconds(t *testing.T) {
@@ -192,7 +191,7 @@ func TestCountdownRefreshesAtExpiryWithoutSeconds(t *testing.T) {
 	if err := b.Init(json.RawMessage(`{"target":"2030-01-01T00:00:45Z","showSeconds":false}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
-	if frame := b.Render(); frame.Duration != 15*time.Second {
+	if frame := b.Render(types.RenderContext{Now: time.Now()}); frame.Duration != 15*time.Second {
 		t.Fatalf("expiry would be delayed: %v", frame.Duration)
 	}
 	ds.data = now.Add(15 * time.Second)
@@ -211,7 +210,7 @@ func TestDateFitsLongerDatesAndUpdatesAtMidnight(t *testing.T) {
 	if font.MeasureString(b.cachedFace, now.Format(b.format)).Ceil() > b.cachedInner.Dx() {
 		t.Fatal("date font was sized for a shorter date")
 	}
-	if frame := b.Render(); frame.Duration != time.Second {
+	if frame := b.Render(types.RenderContext{Now: time.Now()}); frame.Duration != time.Second {
 		t.Fatalf("midnight refresh delayed: %v", frame.Duration)
 	}
 }
@@ -239,7 +238,7 @@ func TestTimeBoardsKeepLongFormatsInsidePadding(t *testing.T) {
 		if err := b.Init(cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 			t.Fatal(err)
 		}
-		assertPadding(t, b.Render().Img, 2, color.Black)
+		assertPadding(t, b.Render(types.RenderContext{Now: time.Now()}).Img, 2, color.Black)
 	}
 }
 
@@ -269,13 +268,13 @@ func TestConfigurableFontsAndFullScreenClock(t *testing.T) {
 	if got := b.cachedFace.Metrics().Height.Ceil(); got != 14 {
 		t.Fatalf("outlined font scale = %d pixels high, want 14", got)
 	}
-	first := b.Render()
-	second := b.Render()
+	first := b.Render(types.RenderContext{Now: time.Now()})
+	second := b.Render(types.RenderContext{Now: time.Now()})
 	if first.Duration != 500*time.Millisecond || !reflect.DeepEqual(first.Img, second.Img) {
 		t.Fatal("outlined clock is not stable while the colon is visible")
 	}
 	ds.data = now.Add(time.Second)
-	if reflect.DeepEqual(first.Img, b.Render().Img) {
+	if reflect.DeepEqual(first.Img, b.Render(types.RenderContext{Now: time.Now()}).Img) {
 		t.Fatal("blinking colon did not change the rendered clock")
 	}
 
@@ -335,7 +334,7 @@ func TestBoldFontsOnStackedAndEventBoards(t *testing.T) {
 	if stacked.cachedCombinedHeight > stacked.cachedInner.Dy() {
 		t.Fatalf("stacked bold faces overflow the display: %d > %d", stacked.cachedCombinedHeight, stacked.cachedInner.Dy())
 	}
-	if stacked.Render().Img.Bounds().Dx() != 128 {
+	if stacked.Render(types.RenderContext{Now: time.Now()}).Img.Bounds().Dx() != 128 {
 		t.Fatal("stacked bold faces did not render")
 	}
 
@@ -344,7 +343,7 @@ func TestBoldFontsOnStackedAndEventBoards(t *testing.T) {
 	if err := events.Init(json.RawMessage(`{"fontStyle":"pixelifySansBold","fontScale":1,"fillScreen":true}`), calendar, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
-	if got := events.Render().Img.Bounds(); got != image.Rect(0, 0, 128, 64) {
+	if got := events.Render(types.RenderContext{Now: time.Now()}).Img.Bounds(); got != image.Rect(0, 0, 128, 64) {
 		t.Fatalf("event board rendered bounds %v", got)
 	}
 	if err := NewDigitalClockBoard().Init(json.RawMessage(`{"fontStyle":"pixelifySansBold","fontScale":4,"fillScreen":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {

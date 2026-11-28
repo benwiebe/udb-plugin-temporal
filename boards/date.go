@@ -172,7 +172,7 @@ func (b *DateBoard) Init(cfg json.RawMessage, datasource types.Datasource, dimen
 // Render produces an animation frame displaying the current date.
 // Duration is calculated to expire at local midnight or after 1 second max,
 // ensuring the date promptly flips over at midnight.
-func (b *DateBoard) Render() types.AnimationFrame {
+func (b *DateBoard) Render(types.RenderContext) types.AnimationFrame {
 	t := b.datasource.GetData().(time.Time)
 	if b.location != nil {
 		t = t.In(b.location)

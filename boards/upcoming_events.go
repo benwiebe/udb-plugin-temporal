@@ -46,26 +46,25 @@ type UpcomingEventsBoard struct {
 	colour, timeColour, backgroundColour color.Color
 	fontOptions                          fontOptions
 	face                                 font.Face
-	now                                  func() time.Time
 }
 
 // NewUpcomingEventsBoard constructs an uninitialized UpcomingEventsBoard.
-func NewUpcomingEventsBoard() *UpcomingEventsBoard                             { return &UpcomingEventsBoard{now: time.Now} }
+func NewUpcomingEventsBoard() *UpcomingEventsBoard { return &UpcomingEventsBoard{} }
 
 // GetId returns the board identifier ("upcoming-events").
-func (b *UpcomingEventsBoard) GetId() string                                   { return "upcoming-events" }
+func (b *UpcomingEventsBoard) GetId() string { return "upcoming-events" }
 
 // GetName returns the display name ("Upcoming Events").
-func (b *UpcomingEventsBoard) GetName() string                                 { return "Upcoming Events" }
+func (b *UpcomingEventsBoard) GetName() string { return "Upcoming Events" }
 
 // GetSupportedDimensions returns supported dimensions (empty slice allows dynamic sizing).
 func (b *UpcomingEventsBoard) GetSupportedDimensions() []types.BoardDimensions { return nil }
 
 // GetType returns the board type (dynamic animation frame generation).
-func (b *UpcomingEventsBoard) GetType() types.BoardType                        { return types.BoardTypeDynamic }
+func (b *UpcomingEventsBoard) GetType() types.BoardType { return types.BoardTypeDynamic }
 
 // GetDatasourceType returns the expected datasource type (CalendarEventsType).
-func (b *UpcomingEventsBoard) GetDatasourceType() string                       { return datasources.CalendarEventsType }
+func (b *UpcomingEventsBoard) GetDatasourceType() string { return datasources.CalendarEventsType }
 
 // Init parses configuration, validates display dimensions, binds the calendar datasource,
 // and resolves font sizing for event titles and timestamps.
@@ -280,14 +279,14 @@ func (b *UpcomingEventsBoard) eventWhen(event datasources.CalendarEvent, now tim
 
 // Render draws the current slice of active/upcoming events into an animation frame.
 // Frames refresh every second to update ongoing event time badges and countdowns.
-func (b *UpcomingEventsBoard) Render() types.AnimationFrame {
+func (b *UpcomingEventsBoard) Render(ctx types.RenderContext) types.AnimationFrame {
 	img := image.NewRGBA(image.Rect(0, 0, b.dimensions.Width, b.dimensions.Height))
 	draw.Draw(img, img.Bounds(), image.NewUniform(b.backgroundColour), image.Point{}, draw.Src)
 	// Clip to the content rectangle, including on unusually small panels.
 	content := img.SubImage(b.inner).(draw.Image)
 	metrics := b.face.Metrics()
 	y := b.inner.Min.Y + metrics.Ascent.Ceil()
-	for _, line := range b.lines(b.now()) {
+	for _, line := range b.lines(ctx.Now) {
 		if y+metrics.Descent.Ceil() > b.inner.Max.Y {
 			break
 		}

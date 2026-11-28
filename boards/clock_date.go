@@ -245,7 +245,7 @@ func (b *ClockDateBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 
 // Render generates an animation frame containing the two-line clock and date layout.
 // Duration is 500ms when colon blinking or seconds display is active, or 1s otherwise.
-func (b *ClockDateBoard) Render() types.AnimationFrame {
+func (b *ClockDateBoard) Render(types.RenderContext) types.AnimationFrame {
 	t := b.datasource.GetData().(time.Time)
 	if b.location != nil {
 		t = t.In(b.location)

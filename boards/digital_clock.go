@@ -177,7 +177,7 @@ func (b *DigitalClockBoard) Init(cfg json.RawMessage, datasource types.Datasourc
 // Render generates a single animation frame containing the rendered clock digits.
 // The frame duration is set to 500ms when blinking colons or second counters are active,
 // or 1s otherwise.
-func (b *DigitalClockBoard) Render() types.AnimationFrame {
+func (b *DigitalClockBoard) Render(types.RenderContext) types.AnimationFrame {
 	t := b.datasource.GetData().(time.Time)
 	if b.location != nil {
 		t = t.In(b.location)

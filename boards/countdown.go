@@ -243,7 +243,7 @@ func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 
 // Render produces an animation frame displaying the current countdown value and optional label.
 // Duration is 500ms when seconds are shown, or 1s otherwise.
-func (b *CountdownBoard) Render() types.AnimationFrame {
+func (b *CountdownBoard) Render(types.RenderContext) types.AnimationFrame {
 	now := b.datasource.GetData().(time.Time)
 	if b.location != nil {
 		now = now.In(b.location)
