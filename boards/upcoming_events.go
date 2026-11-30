@@ -27,6 +27,8 @@ import (
 //   - dateFormat: Go time layout string for event dates when beyond tomorrow (default "Jan 2")
 //   - emptyText: message displayed when no events are scheduled (default "No events")
 //   - showLocation: whether to render the event location on its own line if space allows (default false)
+//   - scrollText: scroll overflowing text horizontally instead of wrapping/truncating it (default false)
+//   - scrollSpeed: scrolling speed in pixels per second, from 1 to 60 (default 20)
 //   - padding: padding in pixels on all sides (default 10% of width/height)
 //   - fontStyle: pixel font style ("auto", "dotMatrix", "scoreboard", "condensed", "outlined", "silkscreenBold", "pixelifySansBold")
 //   - fontScale: integer pixel scaling multiplier (default 0, automatic fit)
@@ -42,6 +44,10 @@ type UpcomingEventsBoard struct {
 	maxEvents                            int
 	timeFormat, dateFormat, emptyText    string
 	showLocation                         bool
+	scrollText                           bool
+	scrollSpeed                          int
+	scrollLines                          []calendarScrollLine
+	scrollElapsed                        time.Duration
 	padding                              *int
 	colour, timeColour, backgroundColour color.Color
 	fontOptions                          fontOptions
@@ -77,6 +83,8 @@ func (b *UpcomingEventsBoard) Init(cfg json.RawMessage, ds types.Datasource, dim
 	}
 	b.datasource, b.dimensions, b.location = ds, dims, time.Local
 	b.maxEvents, b.timeFormat, b.dateFormat, b.emptyText = 1, "15:04", "Jan 2", "No events"
+	b.showLocation, b.scrollText, b.scrollSpeed = false, false, 20
+	b.scrollLines, b.scrollElapsed = nil, 0
 	b.colour, b.timeColour, b.backgroundColour = color.White, color.RGBA{R: 100, G: 180, B: 255, A: 255}, color.Black
 	var parsed struct {
 		MaxEvents        *int   `json:"maxEvents"`
@@ -85,6 +93,8 @@ func (b *UpcomingEventsBoard) Init(cfg json.RawMessage, ds types.Datasource, dim
 		DateFormat       string `json:"dateFormat"`
 		EmptyText        string `json:"emptyText"`
 		ShowLocation     *bool  `json:"showLocation"`
+		ScrollText       bool   `json:"scrollText"`
+		ScrollSpeed      *int   `json:"scrollSpeed"`
 		Padding          *int   `json:"padding"`
 		FontStyle        string `json:"fontStyle"`
 		FontScale        *int   `json:"fontScale"`
@@ -122,6 +132,13 @@ func (b *UpcomingEventsBoard) Init(cfg json.RawMessage, ds types.Datasource, dim
 	}
 	if parsed.ShowLocation != nil {
 		b.showLocation = *parsed.ShowLocation
+	}
+	b.scrollText = parsed.ScrollText
+	if parsed.ScrollSpeed != nil {
+		if *parsed.ScrollSpeed < 1 || *parsed.ScrollSpeed > 60 {
+			return fmt.Errorf("upcoming-events: scrollSpeed must be between 1 and 60 pixels per second")
+		}
+		b.scrollSpeed = *parsed.ScrollSpeed
 	}
 	b.padding = parsed.Padding
 	fontOpts, err := parseFontOptions(parsed.FontStyle, parsed.FontScale, "upcoming-events")
@@ -180,6 +197,11 @@ type calendarTextLine struct {
 	colour color.Color
 }
 
+type calendarScrollLine struct {
+	text  string
+	start time.Duration
+}
+
 func (b *UpcomingEventsBoard) lines(now time.Time) []calendarTextLine {
 	data, ok := b.datasource.GetData().(datasources.CalendarEventsData)
 	if !ok || data.LastUpdated.IsZero() {
@@ -221,12 +243,18 @@ func (b *UpcomingEventsBoard) lines(now time.Time) []calendarTextLine {
 		if i == 0 && data.LastError != "" {
 			when = "STALE " + when
 		}
-		lines = append(lines, calendarTextLine{truncateText(b.face, when, b.inner.Dx()), b.timeColour})
+		if !b.scrollText {
+			when = truncateText(b.face, when, b.inner.Dx())
+		}
+		lines = append(lines, calendarTextLine{when, b.timeColour})
 		title := strings.TrimSpace(event.Title)
 		if title == "" {
 			title = "Untitled"
 		}
-		titleLines := wrapTextLines(b.face, title, b.inner.Dx())
+		titleLines := []string{strings.Join(strings.Fields(title), " ")}
+		if !b.scrollText {
+			titleLines = wrapTextLines(b.face, title, b.inner.Dx())
+		}
 		remainingEvents := limit - i - 1
 		budget := capacity - len(lines) - remainingEvents*2
 		if b.showLocation && event.Location != "" && budget > 1 {
@@ -243,7 +271,13 @@ func (b *UpcomingEventsBoard) lines(now time.Time) []calendarTextLine {
 			lines = append(lines, calendarTextLine{titleLine, b.colour})
 		}
 		if b.showLocation && event.Location != "" && len(lines) < capacity-remainingEvents*2 {
-			lines = append(lines, calendarTextLine{truncateText(b.face, event.Location, b.inner.Dx()), b.timeColour})
+			location := event.Location
+			if b.scrollText {
+				location = strings.Join(strings.Fields(location), " ")
+			} else {
+				location = truncateText(b.face, location, b.inner.Dx())
+			}
+			lines = append(lines, calendarTextLine{location, b.timeColour})
 		}
 	}
 	return lines
@@ -271,14 +305,14 @@ func (b *UpcomingEventsBoard) eventWhen(event datasources.CalendarEvent, now tim
 		return "Now - " + event.End.In(b.location).Format(b.timeFormat)
 	}
 	when := date + " " + start.Format(b.timeFormat)
-	if font.MeasureString(b.face, when).Ceil() > b.inner.Dx() && date == "Tomorrow" {
+	if !b.scrollText && font.MeasureString(b.face, when).Ceil() > b.inner.Dx() && date == "Tomorrow" {
 		when = "Tmr " + start.Format(b.timeFormat)
 	}
 	return when
 }
 
 // Render draws the current slice of active/upcoming events into an animation frame.
-// Frames refresh every second to update ongoing event time badges and countdowns.
+// Frames refresh every second, or faster while text is scrolling.
 func (b *UpcomingEventsBoard) Render(ctx types.RenderContext) types.AnimationFrame {
 	img := image.NewRGBA(image.Rect(0, 0, b.dimensions.Width, b.dimensions.Height))
 	draw.Draw(img, img.Bounds(), image.NewUniform(b.backgroundColour), image.Point{}, draw.Src)
@@ -286,12 +320,56 @@ func (b *UpcomingEventsBoard) Render(ctx types.RenderContext) types.AnimationFra
 	content := img.SubImage(b.inner).(draw.Image)
 	metrics := b.face.Metrics()
 	y := b.inner.Min.Y + metrics.Ascent.Ceil()
-	for _, line := range b.lines(ctx.Now) {
+	lines := b.lines(ctx.Now)
+	if b.scrollText {
+		if ctx.Elapsed <= 0 || ctx.Elapsed < b.scrollElapsed {
+			b.scrollLines = nil
+		}
+		b.scrollElapsed = ctx.Elapsed
+		if len(b.scrollLines) > len(lines) {
+			b.scrollLines = b.scrollLines[:len(lines)]
+		}
+	}
+	duration := time.Second
+	for i, line := range lines {
 		if y+metrics.Descent.Ceil() > b.inner.Max.Y {
 			break
 		}
-		drawTextLine(content, b.face, image.NewUniform(line.colour), truncateText(b.face, line.text, b.inner.Dx()), b.inner.Min.X, y)
+		x, text := b.inner.Min.X, line.text
+		if b.scrollText {
+			text = strings.Join(strings.Fields(text), " ")
+			if i >= len(b.scrollLines) {
+				b.scrollLines = append(b.scrollLines, calendarScrollLine{text: text, start: ctx.Elapsed})
+			} else if b.scrollLines[i].text != text {
+				b.scrollLines[i] = calendarScrollLine{text: text, start: ctx.Elapsed}
+			}
+			if overflow := font.MeasureString(b.face, text).Ceil() - b.inner.Dx(); overflow > 0 {
+				step := time.Second / time.Duration(b.scrollSpeed)
+				x -= calendarScrollOffset(ctx.Elapsed-b.scrollLines[i].start, overflow, step)
+				duration = step
+			}
+		} else {
+			text = truncateText(b.face, text, b.inner.Dx())
+		}
+		drawTextLine(content, b.face, image.NewUniform(line.colour), text, x, y)
 		y += metrics.Height.Ceil() + 1
 	}
-	return types.AnimationFrame{Img: img, Duration: time.Second}
+	return types.AnimationFrame{Img: img, Duration: duration}
+}
+
+// calendarScrollOffset pauses at each end before returning to the start.
+func calendarScrollOffset(elapsed time.Duration, overflow int, step time.Duration) int {
+	const pause = time.Second
+	if elapsed <= pause || overflow <= 0 {
+		return 0
+	}
+	travel := time.Duration(overflow) * step
+	phase := elapsed % (2*pause + travel)
+	if phase <= pause {
+		return 0
+	}
+	if phase >= pause+travel {
+		return overflow
+	}
+	return int((phase - pause) / step)
 }

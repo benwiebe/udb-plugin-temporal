@@ -10,7 +10,7 @@ Boards render with crisp bitmap pixel fonts and optional bold text faces, suppor
 - **Date Display**: Formatted dates with optional uppercase rendering, custom colours, and midnight rollover transitions.
 - **Stacked Clock & Date**: Compact two-line display with independent font sizing, per-line colours, and custom line gaps.
 - **Countdown Timer**: Target date countdown with auto-wrapping labels, optional seconds, customizable expiration text, and sub-second expiry updates.
-- **Upcoming Events**: Calendar display with single-event or multi-line list layouts, relative date tags ("Today", "Tomorrow"), all-day event support, and outage resilience.
+- **Upcoming Events**: Calendar display with single-event or multi-line list layouts, optional horizontal text scrolling, relative date tags ("Today", "Tomorrow"), all-day event support, and outage resilience.
 - **Flexible Calendar Providers**: iCalendar (.ics files or HTTP/webcal URLs with ETag/Last-Modified caching) and CalDAV with auto-discovery and server-side recurrence expansion.
 
 ## Boards and Datasources
@@ -44,7 +44,7 @@ import _ "github.com/benwiebe/udb-plugin-temporal"
 Or build UDB using the `PLUGINS` build argument:
 
 ```sh
-make build PLUGINS="github.com/benwiebe/udb-plugin-temporal@v1.0.0"
+make build PLUGINS="github.com/benwiebe/udb-plugin-temporal@v1.2.0"
 ```
 
 ### 2. Configure Datasources and Boards

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0
+
+- Add optional horizontal scrolling and configurable speed for overflowing upcoming-event text.
+
+## v1.1.0
+
+- Adopt the dynamic board `RenderContext` interface from udb-plugin-library v0.9.0.
+
 ## v1.0.0
 
 - Add configurable font styles, integer scales, full-screen layouts, and independently styled secondary lines, including shared bold text faces and outlined digits.

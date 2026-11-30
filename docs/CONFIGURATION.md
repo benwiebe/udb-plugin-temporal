@@ -108,6 +108,8 @@ Zone-less targets use `timezone`, or the system local timezone. RFC3339 offsets 
 | `timeFormat` | `15:04` | Go time layout |
 | `dateFormat` | `Jan 2` | Go date layout; today's and tomorrow's events use relative labels |
 | `showLocation` | `false` | Include location when space permits |
+| `scrollText` | `false` | Scroll overflowing text horizontally instead of wrapping and truncating |
+| `scrollSpeed` | `20` | Scroll speed in pixels per second, from 1 to 60 |
 | `emptyText` | `No events` | Text for a successfully refreshed empty calendar |
 | `colour` | `#FFFFFF` | Title colour |
 | `timeColour` | `#64B4FF` | Date/time and status colour |
@@ -117,7 +119,13 @@ Zone-less targets use `timezone`, or the system local timezone. RFC3339 offsets 
 | `fontStyle` | `auto` | `auto`, `dotMatrix`, `scoreboard`, `condensed`, `outlined`, `silkscreenBold`, or `pixelifySansBold` |
 | `fontScale` | `0` (automatic) | Positive integer pixel scale; must leave capacity for an event and title |
 
-The board requires at least 11 pixels of usable height for a date/time and title. Long titles wrap, then end in `...` when necessary. The board re-renders every second and immediately after a datasource change. Ongoing timed events display `Now` and their end time; all-day events display `All day`. All-day dates retain the source calendar's timezone rather than shifting to another date in the display timezone.
+The board requires at least 11 pixels of usable height for a date/time and title. By default, long titles wrap, then end in `...` when necessary. Set `"scrollText": true` to put each title on one line and scroll any overflowing title, date/time, location, or status text. Each line pauses for one second at both ends, then returns to the beginning. Lines that fit remain still; changed text and each new board visit start at the beginning. For example:
+
+```json
+{ "timezone": "America/Toronto", "maxEvents": 2, "showLocation": true, "scrollText": true, "scrollSpeed": 15 }
+```
+
+The board re-renders at least every second and immediately after a datasource change; scrolling uses faster frames. Ongoing timed events display `Now` and their end time; all-day events display `All day`. All-day dates retain the source calendar's timezone rather than shifting to another date in the display timezone. A rotating board's `durationSeconds` needs to be long enough to show the full scroll.
 
 Before the first successful refresh, the board displays `Calendar unavailable`. If a later refresh fails, it retains unexpired events and marks them `STALE`. If no usable cached events remain during an outage, it shows the unavailable state rather than claiming the calendar is empty. Detailed fetch errors are logged, not displayed on the panel.
 

@@ -106,6 +106,114 @@ func TestUpcomingEventsWrapsTitlesAndFitsList(t *testing.T) {
 	}
 }
 
+func TestUpcomingEventsScrolling(t *testing.T) {
+	now := time.Date(2030, 1, 1, 8, 0, 0, 0, time.UTC)
+	title := "A long meeting title that should scroll to its end"
+	location := "A very long location for this meeting"
+	events := []datasources.CalendarEvent{
+		{Title: title, Location: location, Start: now.Add(time.Hour), End: now.Add(2 * time.Hour)},
+		{Title: "Second event", Start: now.Add(3 * time.Hour), End: now.Add(4 * time.Hour)},
+	}
+	ds := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{LastUpdated: now, Events: events}}
+	b := NewUpcomingEventsBoard()
+	if err := b.Init(json.RawMessage(`{"timezone":"UTC","padding":2,"maxEvents":2,"showLocation":true,"scrollText":true,"scrollSpeed":10}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+		t.Fatal(err)
+	}
+	lines := b.lines(now)
+	if len(lines) != 4 || lines[1].text != title || lines[3].text != "Second event" {
+		t.Fatalf("scrolling should keep complete titles and leave room for both events: %+v", lines)
+	}
+
+	render := func(elapsed time.Duration) types.AnimationFrame {
+		return b.Render(types.RenderContext{Now: now.Add(elapsed), Elapsed: elapsed})
+	}
+	start := render(0)
+	if start.Duration != 100*time.Millisecond {
+		t.Fatalf("scroll frame duration = %v", start.Duration)
+	}
+	assertPadding(t, start.Img, 2, color.Black)
+	if !reflect.DeepEqual(start.Img, render(500*time.Millisecond).Img) {
+		t.Fatal("text moved during the initial pause")
+	}
+	moving := render(1500 * time.Millisecond)
+	assertPadding(t, moving.Img, 2, color.Black)
+	if reflect.DeepEqual(start.Img, moving.Img) {
+		t.Fatal("overflowing title did not scroll")
+	}
+	overflow := font.MeasureString(b.face, title).Ceil() - b.inner.Dx()
+	endAt := time.Second + time.Duration(overflow)*100*time.Millisecond
+	end := render(endAt)
+	if !reflect.DeepEqual(end.Img, render(endAt+500*time.Millisecond).Img) {
+		t.Fatal("text did not pause at the end")
+	}
+	if !reflect.DeepEqual(start.Img, render(endAt+time.Second).Img) {
+		t.Fatal("text did not return to the beginning")
+	}
+	if !reflect.DeepEqual(start.Img, render(0).Img) {
+		t.Fatal("new board visit did not restart scrolling")
+	}
+
+	// A datasource update starts changed text at the beginning even mid-visit.
+	render(3 * time.Second)
+	events[0].Title = "An updated long meeting title for the calendar"
+	ds.data = datasources.CalendarEventsData{LastUpdated: now, Events: events}
+	updated := render(4 * time.Second)
+	fresh := NewUpcomingEventsBoard()
+	if err := fresh.Init(json.RawMessage(`{"timezone":"UTC","padding":2,"maxEvents":2,"showLocation":true,"scrollText":true,"scrollSpeed":10}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(updated.Img, fresh.Render(types.RenderContext{Now: now.Add(4 * time.Second)}).Img) {
+		t.Fatal("changed text did not start at the beginning")
+	}
+}
+
+func TestUpcomingEventsScrollLocationAndStatus(t *testing.T) {
+	now := time.Date(2030, 1, 1, 8, 0, 0, 0, time.UTC)
+	ds := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{
+		LastUpdated: now, Events: []datasources.CalendarEvent{{Title: "Meeting", Location: "A very long location for this meeting", Start: now.Add(24 * time.Hour), End: now.Add(25 * time.Hour)}},
+	}}
+	b := NewUpcomingEventsBoard()
+	if err := b.Init(json.RawMessage(`{"padding":2,"timezone":"UTC","showLocation":true,"scrollText":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+		t.Fatal(err)
+	}
+	lines := b.lines(now)
+	if len(lines) != 3 || lines[0].text != "Tomorrow 08:00" || lines[2].text != "A very long location for this meeting" {
+		t.Fatalf("date or location was shortened: %+v", lines)
+	}
+	first := b.Render(types.RenderContext{Now: now})
+	second := b.Render(types.RenderContext{Now: now.Add(2 * time.Second), Elapsed: 2 * time.Second})
+	if reflect.DeepEqual(first.Img, second.Img) {
+		t.Fatal("long date and location did not scroll")
+	}
+	assertPadding(t, second.Img, 2, color.Black)
+
+	ds.data = datasources.CalendarEventsData{LastUpdated: now}
+	if err := b.Init(json.RawMessage(`{"padding":2,"scrollText":true,"emptyText":"A very long empty calendar message"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+		t.Fatal(err)
+	}
+	first = b.Render(types.RenderContext{Now: now})
+	second = b.Render(types.RenderContext{Now: now, Elapsed: 2 * time.Second})
+	if reflect.DeepEqual(first.Img, second.Img) {
+		t.Fatal("long empty calendar message did not scroll")
+	}
+	ds.data = datasources.CalendarEventsData{LastUpdated: now}
+	if err := b.Init(json.RawMessage(`{"padding":2,"scrollText":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+		t.Fatal(err)
+	}
+	if frame := b.Render(types.RenderContext{Now: now}); frame.Duration != time.Second {
+		t.Fatalf("fitting text should refresh once a second: %v", frame.Duration)
+	}
+}
+
+func TestUpcomingEventsScrollSpeedValidation(t *testing.T) {
+	ds := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{}}
+	for _, cfg := range []string{`{"scrollSpeed":0}`, `{"scrollSpeed":-1}`, `{"scrollSpeed":61}`} {
+		if err := NewUpcomingEventsBoard().Init(json.RawMessage(cfg), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+			t.Fatalf("accepted invalid configuration %s", cfg)
+		}
+	}
+}
+
 func TestUpcomingAllDayAndTimezone(t *testing.T) {
 	loc, _ := time.LoadLocation("America/Toronto")
 	now := time.Date(2030, 1, 1, 23, 0, 0, 0, loc)
