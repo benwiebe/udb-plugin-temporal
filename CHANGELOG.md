@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.1
+
+- Use the shared horizontal scrolling helper from udb-plugin-library v0.10.0 for upcoming events.
+
 ## v1.2.0
 
 - Add optional horizontal scrolling and configurable speed for overflowing upcoming-event text.

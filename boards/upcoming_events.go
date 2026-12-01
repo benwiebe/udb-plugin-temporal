@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/benwiebe/udb-plugin-library/fonts"
+	"github.com/benwiebe/udb-plugin-library/render"
 	"github.com/benwiebe/udb-plugin-library/types"
 	"github.com/benwiebe/udb-plugin-temporal/datasources"
 	"github.com/benwiebe/udb-plugin-temporal/helpers"
@@ -331,6 +332,10 @@ func (b *UpcomingEventsBoard) Render(ctx types.RenderContext) types.AnimationFra
 		}
 	}
 	duration := time.Second
+	var scroll render.HorizontalScroll
+	if b.scrollText {
+		scroll = render.HorizontalScroll{StepInterval: time.Second / time.Duration(b.scrollSpeed), PixelsPerStep: 1}
+	}
 	for i, line := range lines {
 		if y+metrics.Descent.Ceil() > b.inner.Max.Y {
 			break
@@ -343,10 +348,10 @@ func (b *UpcomingEventsBoard) Render(ctx types.RenderContext) types.AnimationFra
 			} else if b.scrollLines[i].text != text {
 				b.scrollLines[i] = calendarScrollLine{text: text, start: ctx.Elapsed}
 			}
-			if overflow := font.MeasureString(b.face, text).Ceil() - b.inner.Dx(); overflow > 0 {
-				step := time.Second / time.Duration(b.scrollSpeed)
-				x -= calendarScrollOffset(ctx.Elapsed-b.scrollLines[i].start, overflow, step)
-				duration = step
+			width := font.MeasureString(b.face, text).Ceil()
+			if width > b.inner.Dx() {
+				x += scroll.OverflowX(ctx.Elapsed-b.scrollLines[i].start, b.inner.Dx(), width, time.Second)
+				duration = scroll.StepInterval
 			}
 		} else {
 			text = truncateText(b.face, text, b.inner.Dx())
@@ -355,21 +360,4 @@ func (b *UpcomingEventsBoard) Render(ctx types.RenderContext) types.AnimationFra
 		y += metrics.Height.Ceil() + 1
 	}
 	return types.AnimationFrame{Img: img, Duration: duration}
-}
-
-// calendarScrollOffset pauses at each end before returning to the start.
-func calendarScrollOffset(elapsed time.Duration, overflow int, step time.Duration) int {
-	const pause = time.Second
-	if elapsed <= pause || overflow <= 0 {
-		return 0
-	}
-	travel := time.Duration(overflow) * step
-	phase := elapsed % (2*pause + travel)
-	if phase <= pause {
-		return 0
-	}
-	if phase >= pause+travel {
-		return overflow
-	}
-	return int((phase - pause) / step)
 }

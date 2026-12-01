@@ -1,5 +1,5 @@
-github.com/benwiebe/udb-plugin-library v0.9.0 h1:PsIrmIdLm8vc5+EQVW3ASmuVNLAZlJ0yOiajvq4RJxo=
-github.com/benwiebe/udb-plugin-library v0.9.0/go.mod h1:yUaJZELm0pU63M4wT/8DZKwG45ZNJO8DLPw+0MMM+/U=
+github.com/benwiebe/udb-plugin-library v0.10.0 h1:KP6Wk9vg1tq5M2RgQXbigpK9bxQGK0FHYjwKrTzsu4k=
+github.com/benwiebe/udb-plugin-library v0.10.0/go.mod h1:yUaJZELm0pU63M4wT/8DZKwG45ZNJO8DLPw+0MMM+/U=
 github.com/emersion/go-ical v0.0.0-20240127095438-fc1c9d8fb2b6/go.mod h1:BEksegNspIkjCQfmzWgsgbu6KdeJ/4LwUZs7DMBzjzw=
 github.com/emersion/go-ical v0.0.0-20250609112844-439c63cef608 h1:5XWaET4YAcppq3l1/Yh2ay5VmQjUdq6qhJuucdGbmOY=
 github.com/emersion/go-ical v0.0.0-20250609112844-439c63cef608/go.mod h1:BEksegNspIkjCQfmzWgsgbu6KdeJ/4LwUZs7DMBzjzw=
