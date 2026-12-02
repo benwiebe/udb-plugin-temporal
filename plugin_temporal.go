@@ -1,4 +1,4 @@
-// Package udb_plugin_temporal registers time, date, countdown, and calendar boards
+// Package udb_plugin_temporal registers time, world clock, date, countdown, and calendar boards
 // and datasources with the Universal Display Board (UDB) system.
 //
 // It provides the entry point for plugin registration via udb_plugin_library.Register.
@@ -13,7 +13,7 @@ import (
 
 // UdbPluginTemporal implements the types.Plugin interface, registering all
 // temporal datasources (current-time, ical-calendar-events, caldav-calendar-events)
-// and boards (digital-clock, date, clock-date, countdown, upcoming-events).
+// and boards (digital-clock, world-clock, date, clock-date, countdown, upcoming-events).
 type UdbPluginTemporal struct{}
 
 func init() {
@@ -39,6 +39,7 @@ func (u UdbPluginTemporal) Configure(config types.PluginConfig) error {
 func (u UdbPluginTemporal) GetBoardMap() map[string]types.BoardFactory {
 	return map[string]types.BoardFactory{
 		"digital-clock":   func() types.Board { return boards.NewDigitalClockBoard() },
+		"world-clock":     func() types.Board { return boards.NewWorldClockBoard() },
 		"date":            func() types.Board { return boards.NewDateBoard() },
 		"clock-date":      func() types.Board { return boards.NewClockDateBoard() },
 		"countdown":       func() types.Board { return boards.NewCountdownBoard() },

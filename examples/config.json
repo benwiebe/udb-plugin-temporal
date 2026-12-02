@@ -9,6 +9,7 @@
   ],
   "boards": [
     { "plugin": "udb-plugin-temporal", "boardId": "digital-clock", "datasource": "clock", "durationSeconds": 8, "config": { "timezone": "America/Toronto", "colour": "#64B4FF" } },
+    { "plugin": "udb-plugin-temporal", "boardId": "world-clock", "datasource": "clock", "durationSeconds": 20, "config": { "timezones": ["America/New_York", "Europe/London", "Asia/Tokyo", { "label": "India", "offset": "+05:30" }, "Pacific/Auckland"] } },
     { "plugin": "udb-plugin-temporal", "boardId": "date", "datasource": "clock", "durationSeconds": 8, "config": { "timezone": "America/Toronto", "format": "Mon Jan 2" } },
     { "plugin": "udb-plugin-temporal", "boardId": "clock-date", "datasource": "clock", "durationSeconds": 8, "config": { "timezone": "America/Toronto", "dateColour": "#64B4FF", "padding": 2 } },
     { "plugin": "udb-plugin-temporal", "boardId": "countdown", "datasource": "clock", "durationSeconds": 8, "config": { "target": "2030-01-01T00:00:00-05:00", "label": "New year", "padding": 2, "showSeconds": false, "labelColour": "#64B4FF" } },

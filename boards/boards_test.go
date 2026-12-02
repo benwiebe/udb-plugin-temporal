@@ -236,7 +236,7 @@ func TestBoardValidation(t *testing.T) {
 	now := &testDatasource{kind: datasources.CurrentTimeType, data: time.Now()}
 	calendar := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{}}
 	for _, factory := range []func() types.Board{
-		func() types.Board { return NewDigitalClockBoard() }, func() types.Board { return NewDateBoard() },
+		func() types.Board { return NewDigitalClockBoard() }, func() types.Board { return NewWorldClockBoard() }, func() types.Board { return NewDateBoard() },
 		func() types.Board { return NewClockDateBoard() }, func() types.Board { return NewCountdownBoard() }, func() types.Board { return NewUpcomingEventsBoard() },
 	} {
 		b := factory()

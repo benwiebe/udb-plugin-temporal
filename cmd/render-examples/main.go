@@ -63,6 +63,7 @@ func render() error {
 		dims   types.BoardDimensions
 	}{
 		{"digital-clock", boards.NewDigitalClockBoard(), `{"timezone":"UTC","colour":"#64B4FF","padding":2}`, clock, types.BoardDimensions{Width: 64, Height: 32}},
+		{"world-clock", boards.NewWorldClockBoard(), `{"timezones":["America/New_York","Europe/London","Asia/Tokyo",{"label":"India","offset":"+05:30"}],"timeColour":"#64B4FF","padding":1}`, clock, types.BoardDimensions{Width: 64, Height: 32}},
 		{"date", boards.NewDateBoard(), `{"timezone":"UTC","padding":2}`, clock, types.BoardDimensions{Width: 64, Height: 32}},
 		{"clock-date", boards.NewClockDateBoard(), `{"timezone":"UTC","dateColour":"#64B4FF","padding":2}`, clock, types.BoardDimensions{Width: 64, Height: 32}},
 		{"countdown", boards.NewCountdownBoard(), `{"target":"2030-01-06T00:00:00Z","label":"Birthday","labelColour":"#64B4FF","padding":2,"showSeconds":false}`, clock, types.BoardDimensions{Width: 64, Height: 32}},

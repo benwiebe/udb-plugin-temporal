@@ -2,7 +2,7 @@
 
 UDB loads this plugin through a compiled blank import. The plugin has no plugin-level settings, so no `plugins` entry is required. Board and datasource configuration uses the plugin ID `udb-plugin-temporal`.
 
-All five boards are dynamic. Use a positive `durationSeconds` to rotate between them; zero or omitted means hold that board indefinitely. Datasources must be declared in the `datasources` array and selected through the board's `datasource` field, or matched by type when exactly one compatible datasource exists.
+All six boards are dynamic. Use a positive `durationSeconds` to rotate between them; zero or omitted means hold that board indefinitely. Datasources must be declared in the `datasources` array and selected through the board's `datasource` field, or matched by type when exactly one compatible datasource exists.
 
 ## Common time-board settings
 
@@ -56,6 +56,43 @@ Time layouts use Go's reference time, `Mon Jan 2 15:04:05 MST 2006`. For example
 |---------|---------|---------|
 | `format` | `15:04` | Go time layout; use `15:04:05` for seconds |
 | `blinkColon` | `true` | Hide colon separators on alternating seconds |
+
+### World clock
+
+The `world-clock` board uses the `current-time` datasource and shows each location on a separate row. It has its own layout and settings:
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `timezones` | New York, London, Tokyo | Nonempty list of IANA timezone names, UTC offsets, or objects described below |
+| `format` | `15:04` | Go time layout for each row |
+| `blinkColon` | `false` | Hide colon separators on alternating seconds |
+| `scrollSpeed` | `4` | Vertical scrolling speed in pixels per second, from 1 to 60 |
+| `colour` | `#FFFFFF` | Location label colour |
+| `timeColour` | `colour` | Time colour |
+| `separatorColour` | `#505050` | Colour of the line between rows |
+| `backgroundColour` | `#000000` | Background colour |
+| `padding` | `0` | Nonnegative pixel padding on each side |
+| `fillScreen` | `false` | Use zero padding; when `true`, overrides `padding` |
+| `fontStyle` | `auto` | Pixel font style, as in the common time-board settings |
+| `fontScale` | `0` (automatic) | Integer pixel scale; a positive scale can reduce the number of visible rows |
+
+An entry can be a string such as `America/New_York`, `UTC+05:30`, or `-03:30`. An object can specify `timezone` or `offset`, plus an optional `label`. Labels otherwise use the last component of the IANA name, with underscores replaced by spaces, or the offset string itself. IANA locations follow daylight saving time; fixed offsets do not. Offsets accept `+HH`, `+HHMM`, or `+HH:MM`, with an optional `UTC` prefix, from `-14:00` through `+14:00`.
+
+```json
+{
+  "timezones": [
+    "America/New_York",
+    "Europe/London",
+    { "timezone": "Asia/Tokyo", "label": "Tokyo office" },
+    { "offset": "+05:30", "label": "India" },
+    "Pacific/Auckland"
+  ],
+  "timeColour": "#64B4FF",
+  "scrollSpeed": 4
+}
+```
+
+Rows that exceed the available height scroll upward automatically, pausing for one second at each end before returning to the top. Each board visit starts at the top. Set `durationSeconds` long enough to show the full list when rotating boards. Long location labels are shortened to preserve room for the time; a very long time format may also be shortened.
 
 ### Date
 

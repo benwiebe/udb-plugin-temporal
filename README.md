@@ -7,6 +7,7 @@ Boards render with crisp bitmap pixel fonts and optional bold text faces, suppor
 ## Features
 
 - **Digital Clock**: Configurable 12/24-hour time layouts, timezone selection, blinking colons, custom colours, and pixel font styles.
+- **World Clock**: City and fixed-offset clocks in aligned rows, with automatic vertical scrolling for longer lists.
 - **Date Display**: Formatted dates with optional uppercase rendering, custom colours, and midnight rollover transitions.
 - **Stacked Clock & Date**: Compact two-line display with independent font sizing, per-line colours, and custom line gaps.
 - **Countdown Timer**: Target date countdown with auto-wrapping labels, optional seconds, customizable expiration text, and sub-second expiry updates.
@@ -18,6 +19,7 @@ Boards render with crisp bitmap pixel fonts and optional bold text faces, suppor
 | Board ID | Purpose | Compatible Datasources |
 |---|---|---|
 | `digital-clock` | Clock with configurable layout, timezone, and colon blinking | `current-time` |
+| `world-clock` | Current times for configurable cities and UTC offsets | `current-time` |
 | `date` | Current date display | `current-time` |
 | `clock-date` | Stacked two-line clock and date | `current-time` |
 | `countdown` | Time remaining until target timestamp with optional label | `current-time` |
@@ -82,6 +84,13 @@ Declare datasource instances in the `datasources` section of your UDB `config.js
     },
     {
       "plugin": "udb-plugin-temporal",
+      "boardId": "world-clock",
+      "datasource": "clock",
+      "durationSeconds": 20,
+      "config": { "timezones": ["America/New_York", "Europe/London", "Asia/Tokyo", { "label": "India", "offset": "+05:30" }] }
+    },
+    {
+      "plugin": "udb-plugin-temporal",
       "boardId": "upcoming-events",
       "datasource": "calendar",
       "durationSeconds": 8,
@@ -109,7 +118,7 @@ To preview the plugin locally without LED hardware:
 6. Open <http://localhost:8080> in your browser to view the rotating demo boards.
 
 Example configurations are available in `examples/`:
-- [`examples/config.json`](examples/config.json): All 5 boards rotating with a local sample `.ics` file.
+- [`examples/config.json`](examples/config.json): All 6 boards rotating with a local sample `.ics` file.
 - [`examples/ical-http.json`](examples/ical-http.json): Remote iCalendar / webcal HTTP feed.
 - [`examples/caldav.json`](examples/caldav.json): CalDAV integration with an event list on a 128×64 display.
 
@@ -120,6 +129,10 @@ Scaled pixel-accurate renderings generated from the plugin's actual rendering pi
 | Digital Clock | Date |
 |---|---|
 | ![Digital clock](docs/screenshots/digital-clock.png) | ![Date](docs/screenshots/date.png) |
+
+| World Clock |
+|---|
+| ![World clock](docs/screenshots/world-clock.png) |
 
 | Clock and Date | Countdown |
 |---|---|
