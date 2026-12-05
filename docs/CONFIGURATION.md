@@ -175,7 +175,7 @@ Both backends supply `benwiebe/udb-plugin-temporal/calendar-events` and share th
 | `refreshSeconds` | `300` | Positive polling interval |
 | `lookBackDays` | `1` | Nonnegative query/expansion lookback |
 | `lookAheadDays` | `30` | Positive query/expansion horizon |
-| `maxEvents` | `10` | Positive cap after filtering and sorting |
+| `maxEvents` | `10` | Positive cap on events sent to boards after filtering and sorting |
 | `includeAllDay` | `true` | Include all-day events |
 | `timezone` | System local timezone | Interpretation of floating times and all-day dates |
 
@@ -213,6 +213,84 @@ Datasource ID: `caldav-calendar-events`.
 Specify `calendarPath` or `calendarName`; an explicit path takes precedence. A missing or non-event calendar name causes an unavailable state and retries; it never silently selects another calendar. For services with two-factor authentication, use the service's app password if required.
 
 CalDAV issues bounded time-range REPORT queries with server-side recurrence expansion. Query timestamps are converted to UTC before encoding. Discovery and requests have a 15-second timeout. OAuth, provider-specific discovery shortcuts, and automatic fallback for servers that reject expansion are outside this MVP.
+
+## Calendar scheduling facts
+
+Both iCalendar and CalDAV expose the following facts from their cached query
+window, before applying the datasource's `maxEvents` limit.
+
+| Field | Meaning |
+| --- | --- |
+| `minutes_until_next_timed_event` | Numeric minutes until the next timed event starts, including fractional minutes. Absent when no future timed event is in the cache. |
+| `timed_event_in_progress` | Boolean indicating that at least one timed event has started and its end time is still ahead. |
+| `all_day_event_active` | Boolean for an all-day event on its source calendar's date. Available when `includeAllDay` is enabled. |
+
+The facts follow event starts and ends between polls. During an outage they
+become unavailable. A successful snapshot is usable for up to two refresh
+intervals and within its queried time range. A fresh calendar can report
+`false` for an activity even if the next timed event is unknown.
+
+This example adds the calendar board to a clock rotation during the 15 minutes
+before a timed event and while one is in progress. Use an accessible ICS file
+or replace the `calendar` datasource with a configured CalDAV instance using
+the same ID.
+
+```json
+{
+  "display": { "type": "stub", "width": 64, "height": 32 },
+  "datasources": [
+    {
+      "id": "local-time",
+      "plugin": "udb-plugin-temporal",
+      "datasourceId": "current-time"
+    },
+    {
+      "id": "calendar",
+      "plugin": "udb-plugin-temporal",
+      "datasourceId": "ical-calendar-events",
+      "config": { "path": "/path/to/calendar.ics", "timezone": "America/Toronto" }
+    }
+  ],
+  "boards": [
+    {
+      "id": "clock",
+      "plugin": "udb-plugin-temporal",
+      "boardId": "clock-date",
+      "datasource": "local-time"
+    },
+    {
+      "id": "upcoming",
+      "plugin": "udb-plugin-temporal",
+      "boardId": "upcoming-events",
+      "datasource": "calendar"
+    }
+  ],
+  "scheduling": {
+    "default_playlist": "normal",
+    "playlists": [
+      {
+        "id": "normal",
+        "boards": [
+          { "board": "clock", "durationSeconds": 10 },
+          {
+            "board": "upcoming",
+            "durationSeconds": 12,
+            "when": {
+              "any": [
+                { "datasource": "calendar", "field": "minutes_until_next_timed_event", "lte": 15 },
+                { "datasource": "calendar", "field": "timed_event_in_progress", "equals": true }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Add `{ "datasource": "calendar", "field": "all_day_event_active", "equals": true }`
+to the `any` group to show the board during all-day events too.
 
 ## Shared calendar data contract
 

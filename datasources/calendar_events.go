@@ -49,18 +49,20 @@ type calendarEventsPollingConfig struct {
 // calendarEventsPollingDatasource provides thread-safe background polling, caching,
 // and change notifications for calendar datasources.
 type calendarEventsPollingDatasource struct {
-	mu              sync.RWMutex
-	data            CalendarEventsData
-	changed         chan struct{}
-	refreshInterval time.Duration
-	lookBack        time.Duration
-	lookAhead       time.Duration
-	maxEvents       int
-	includeAllDay   bool
-	location        *time.Location
-	source          string
-	fetcher         func(context.Context) ([]CalendarEvent, error)
-	now             func() time.Time
+	mu               sync.RWMutex
+	data             CalendarEventsData
+	schedulingEvents []CalendarEvent
+	schedulingUntil  time.Time
+	changed          chan struct{}
+	refreshInterval  time.Duration
+	lookBack         time.Duration
+	lookAhead        time.Duration
+	maxEvents        int
+	includeAllDay    bool
+	location         *time.Location
+	source           string
+	fetcher          func(context.Context) ([]CalendarEvent, error)
+	now              func() time.Time
 }
 
 func newCalendarEventsPollingDatasource() calendarEventsPollingDatasource {
@@ -164,6 +166,7 @@ func (d *calendarEventsPollingDatasource) DataChanged() <-chan struct{} {
 }
 
 func (d *calendarEventsPollingDatasource) refresh(ctx context.Context) error {
+	startedAt := d.now()
 	events, err := d.fetcher(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -188,19 +191,25 @@ func (d *calendarEventsPollingDatasource) refresh(ctx context.Context) error {
 		}
 		return events[i].Start.Before(events[j].Start)
 	})
-	if len(events) > d.maxEvents {
-		events = events[:d.maxEvents]
-	}
-
 	newData := CalendarEventsData{
-		Events:      events,
+		Events:      events[:min(len(events), d.maxEvents)],
 		LastUpdated: d.now(),
 		Source:      d.source,
+	}
+
+	// The query can begin after the refresh starts. Use its earliest
+	// possible end as a conservative limit on scheduling coverage.
+	freshUntil := newData.LastUpdated.Add(d.refreshInterval).Add(d.refreshInterval)
+	coverageEnd := startedAt.Add(d.lookAhead)
+	if coverageEnd.Before(freshUntil) {
+		freshUntil = coverageEnd
 	}
 
 	d.mu.Lock()
 	changed := d.data.LastUpdated.IsZero() || d.data.LastError != "" || !calendarEventsEqual(d.data.Events, newData.Events)
 	d.data = newData
+	d.schedulingEvents = events
+	d.schedulingUntil = freshUntil
 	d.mu.Unlock()
 
 	if changed {
