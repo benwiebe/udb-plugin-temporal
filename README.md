@@ -4,6 +4,8 @@ Time, date, countdown, and calendar boards and datasources for [UDB (Universal D
 
 Boards render with crisp bitmap pixel fonts and optional bold text faces, supporting both hardware LED panels and UDB's built-in HTTP virtual display preview.
 
+Calendar datasources poll no more often than every 30 minutes during scheduled display sleep, then refresh when normal activity resumes. Current-time datasources do not poll.
+
 ## Features
 
 - **Digital Clock**: Configurable 12/24-hour time layouts, timezone selection, blinking colons, custom colours, and pixel font styles.

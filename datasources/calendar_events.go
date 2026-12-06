@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/benwiebe/udb-plugin-temporal/internal/sleepmode"
+
 	ical "github.com/emersion/go-ical"
 	"github.com/teambition/rrule-go"
 )
@@ -49,6 +51,7 @@ type calendarEventsPollingConfig struct {
 // calendarEventsPollingDatasource provides thread-safe background polling, caching,
 // and change notifications for calendar datasources.
 type calendarEventsPollingDatasource struct {
+	mode             sleepmode.Mode
 	mu               sync.RWMutex
 	data             CalendarEventsData
 	schedulingEvents []CalendarEvent
@@ -132,6 +135,8 @@ func (d *calendarEventsPollingDatasource) GetData() any {
 	return data
 }
 
+func (d *calendarEventsPollingDatasource) SetSleeping(sleeping bool) { d.mode.SetSleeping(sleeping) }
+
 func (d *calendarEventsPollingDatasource) Start(ctx context.Context) error {
 	if d.fetcher == nil {
 		return fmt.Errorf("calendar-events: datasource fetcher is not configured")
@@ -140,21 +145,20 @@ func (d *calendarEventsPollingDatasource) Start(ctx context.Context) error {
 		return err
 	}
 	// A temporary outage must not prevent UDB from wiring this datasource.
+	sleeping, _ := d.mode.Snapshot()
 	_ = d.refresh(ctx)
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
 	go func() {
-		ticker := time.NewTicker(d.refreshInterval)
-		defer ticker.Stop()
 		for {
-			select {
-			case <-ctx.Done():
+			_, ok := d.mode.Wait(ctx, d.refreshInterval, sleeping)
+			if !ok {
 				return
-			case <-ticker.C:
-				_ = d.refresh(ctx)
 			}
+			sleeping, _ = d.mode.Snapshot()
+			_ = d.refresh(ctx)
 		}
 	}()
 
