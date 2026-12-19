@@ -125,6 +125,9 @@ The date refreshes at least once per minute and at the next local midnight.
 | `label` | Empty | Optional event name |
 | `labelPosition` | `top` | Place the label above the countdown; use `bottom` to place it below |
 | `labelColour` | `colour` | Label colour |
+| `icon` | Empty | One Unicode symbol rendered using the bundled Noto symbol and emoji fonts |
+| `iconPlacement` | `left` | Reserve a left column for the icon; `title` puts it beside the label |
+| `iconColour` | `labelColour` | Icon colour |
 | `countdownLayout` | `auto` | Split days and time across rows when that permits larger text; `singleLine` keeps them on one row |
 | `showSeconds` | `true` | Display seconds |
 | `expiredText` | `NOW` | Text after the target is reached |
@@ -133,6 +136,8 @@ The date refreshes at least once per minute and at the next local midnight.
 | `labelFontStyle` | `fontStyle` / automatic | Optional label style override |
 | `labelFontScale` | `labelScale` ratio | Optional absolute label pixel scale |
 | `lineGap` | `2` | Nonnegative gap in pixels |
+
+Choose an icon by putting a single Unicode symbol in `icon`, for example `"icon": "♥"`, `"icon": "🎂"`, or `"icon": "★"`. The bundled Noto Emoji, Noto Sans Symbols 2 and Noto Sans Symbols fonts determine which symbols are supported. Icons are monochrome and rendered in an 8×8 pixel box. Emoji sequences such as flags, skin-tone modifiers and variation selectors are not supported. An unsupported symbol produces a configuration error. Set `iconPlacement` to `title` to place it beside the label (a label is required); without `icon`, no space is reserved.
 
 Zone-less targets use `timezone`, or the system local timezone. RFC3339 offsets are authoritative. Countdown days represent 24-hour intervals. Automatic row splitting applies when a label is present and font settings are automatic. Labels wrap and are shortened when they exceed the available height. Disabling seconds still schedules a refresh at expiry rather than waiting for the next full minute.
 

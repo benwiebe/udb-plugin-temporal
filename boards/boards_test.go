@@ -572,3 +572,63 @@ func TestCountdownLabelPosition(t *testing.T) {
 		t.Fatal("accepted invalid labelPosition")
 	}
 }
+
+func TestCountdownIcons(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
+	dims := types.BoardDimensions{Width: 64, Height: 32}
+	for _, tc := range []struct {
+		name, extra string
+		left        bool
+	}{
+		{"left", `,"icon":"♥","iconColour":"#ff0000"`, true},
+		{"title", `,"icon":"🎂","iconPlacement":"title","iconColour":"#ff0000"`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := NewCountdownBoard()
+			cfg := `{"target":"2027-05-22","label":"Wedding","fillScreen":true` + tc.extra + `}`
+			if err := b.Init(json.RawMessage(cfg), ds, dims); err != nil {
+				t.Fatal(err)
+			}
+			if (b.cachedInner.Min.X > 0) != tc.left {
+				t.Fatalf("text rectangle %v", b.cachedInner)
+			}
+			if !tc.left && b.cachedLabelRect.Min.X <= b.cachedInner.Min.X {
+				t.Fatal("title icon did not reserve space")
+			}
+			img := b.Render(types.RenderContext{}).Img
+			found := false
+			for y := 0; y < 32; y++ {
+				for x := 0; x < 8; x++ {
+					r, g, blue, _ := img.At(x, y).RGBA()
+					if r > 0 && g == 0 && blue == 0 {
+						found = true
+					}
+				}
+			}
+			if !found {
+				t.Fatal("icon was not rendered")
+			}
+			ds.data = b.target.Add(-time.Hour)
+			b.Render(types.RenderContext{})
+			ds.data = now
+		})
+	}
+	for _, cfg := range []string{
+		`{"target":"2027-05-22","icon":"ab"}`,
+		`{"target":"2027-05-22","icon":"\udbff\udfff"}`,
+		`{"target":"2027-05-22","icon":"♥","iconPlacement":"title"}`,
+		`{"target":"2027-05-22","iconPlacement":"right"}`,
+	} {
+		if err := NewCountdownBoard().Init(json.RawMessage(cfg), ds, dims); err == nil {
+			t.Errorf("accepted %s", cfg)
+		}
+	}
+	plain := NewCountdownBoard()
+	if err := plain.Init(json.RawMessage(`{"target":"2027-05-22","label":"Wedding","fillScreen":true}`), ds, dims); err != nil {
+		t.Fatal(err)
+	}
+	if plain.icon != nil || plain.cachedInner.Min.X != 0 || plain.cachedLabelRect != plain.cachedInner {
+		t.Fatal("no-icon layout reserves space")
+	}
+}

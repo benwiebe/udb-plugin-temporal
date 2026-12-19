@@ -25,6 +25,9 @@ import (
 //   - label: optional descriptive label displayed above the countdown digits.
 //   - colour: fallback hex colour for both lines (default "#FFFFFF")
 //   - countdownColour: hex colour for the countdown digits (defaults to colour)
+//   - icon: a single Unicode symbol rendered using the bundled icon fonts
+//   - iconPlacement: "left" or "title" (default "left")
+//   - iconColour: icon colour (defaults to labelColour)
 //   - labelPosition: "top" or "bottom" (default "top")
 //   - labelColour: hex colour for the label line (defaults to colour)
 //   - backgroundColour: hex colour for the background (default "#000000")
@@ -48,6 +51,8 @@ type CountdownBoard struct {
 	location         *time.Location
 	label            string
 	labelPosition    string
+	icon             image.Image
+	iconPlacement    string
 	countdownColour  color.Color
 	labelColour      color.Color
 	backgroundColour color.Color
@@ -72,6 +77,8 @@ type CountdownBoard struct {
 	cachedLabelSrc         *image.Uniform
 	cachedBg               *image.Uniform
 	cachedInner            image.Rectangle
+	cachedLabelRect        image.Rectangle
+	cachedIconRect         image.Rectangle
 	cachedLabelLines       []string
 	cachedCountdownAscent  int
 	cachedCountdownDescent int
@@ -115,6 +122,8 @@ func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 	b.labelColour = color.White
 	b.backgroundColour = color.Black
 	b.labelPosition = "top"
+	b.icon = nil
+	b.iconPlacement = "left"
 	b.horizontalAlign = "center"
 	b.verticalAlign = "center"
 	b.showSeconds = true
@@ -128,6 +137,9 @@ func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 		Timezone         string   `json:"timezone"`
 		Label            string   `json:"label"`
 		LabelPosition    string   `json:"labelPosition"`
+		Icon             string   `json:"icon"`
+		IconPlacement    string   `json:"iconPlacement"`
+		IconColour       string   `json:"iconColour"`
 		Colour           string   `json:"colour"`
 		LabelColour      string   `json:"labelColour"`
 		BackgroundColour string   `json:"backgroundColour"`
@@ -189,6 +201,30 @@ func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 			return err
 		}
 		b.labelColour = c
+	}
+	if parsed.IconPlacement != "" {
+		if parsed.IconPlacement != "left" && parsed.IconPlacement != "title" {
+			return fmt.Errorf("countdown: invalid iconPlacement %q", parsed.IconPlacement)
+		}
+		b.iconPlacement = parsed.IconPlacement
+	}
+	if parsed.Icon != "" {
+		if b.iconPlacement == "title" && b.label == "" {
+			return fmt.Errorf("countdown: title icon requires a label")
+		}
+		iconColour := b.labelColour
+		if parsed.IconColour != "" {
+			c, err := helpers.ParseHexColour(parsed.IconColour)
+			if err != nil {
+				return err
+			}
+			iconColour = c
+		}
+		icon, err := countdownIcon(parsed.Icon, iconColour)
+		if err != nil {
+			return err
+		}
+		b.icon = icon
 	}
 	if parsed.BackgroundColour != "" {
 		c, err := helpers.ParseHexColour(parsed.BackgroundColour)
@@ -298,6 +334,9 @@ func (b *CountdownBoard) Render(types.RenderContext) types.AnimationFrame {
 		countdownLines[i] = truncateText(b.cachedCountdownFace, countdownLines[i], b.cachedInner.Dx())
 	}
 	countdownText = countdownLines[0]
+	if b.icon != nil && b.iconPlacement == "left" {
+		draw.Draw(img, b.cachedIconRect, b.icon, image.Point{}, draw.Over)
+	}
 	content := img.SubImage(b.cachedInner).(draw.Image)
 	if labelText == "" && len(countdownLines) == 1 {
 		textWidth := font.MeasureString(b.cachedCountdownFace, countdownText).Ceil()
@@ -322,10 +361,14 @@ func (b *CountdownBoard) Render(types.RenderContext) types.AnimationFrame {
 			drawTextLine(content, b.cachedCountdownFace, b.cachedCountdownSrc, line, countdownX, countdownY)
 		}
 
+		if b.icon != nil && b.iconPlacement == "title" && len(b.cachedLabelLines) > 0 {
+			iconTop := labelTop + (b.cachedLabelHeight-8)/2
+			draw.Draw(content, image.Rect(b.cachedIconRect.Min.X, iconTop, b.cachedIconRect.Max.X, iconTop+8), b.icon, image.Point{}, draw.Over)
+		}
 		labelY := labelTop + b.cachedLabelAscent
 		for _, line := range b.cachedLabelLines {
 			labelWidth := font.MeasureString(b.cachedLabelFace, line).Ceil()
-			labelX := alignedX(b.cachedInner, labelWidth, b.horizontalAlign)
+			labelX := alignedX(b.cachedLabelRect, labelWidth, b.horizontalAlign)
 			drawTextLine(content, b.cachedLabelFace, b.cachedLabelSrc, line, labelX, labelY)
 			labelY += b.cachedLabelHeight + b.lineGap
 		}
@@ -363,6 +406,21 @@ func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {
 
 	b.cachedDims = dimensions
 	b.cachedInner = resolveInnerRect(dimensions, b.padding)
+	b.cachedIconRect = image.Rectangle{}
+	if b.icon != nil {
+		if b.cachedInner.Dx() < 13 || b.cachedInner.Dy() < 8 {
+			return fmt.Errorf("countdown: display is too small for an icon")
+		}
+		x := b.cachedInner.Min.X
+		b.cachedIconRect = image.Rect(x, b.cachedInner.Min.Y+(b.cachedInner.Dy()-8)/2, x+8, b.cachedInner.Min.Y+(b.cachedInner.Dy()-8)/2+8)
+		if b.iconPlacement == "left" {
+			b.cachedInner.Min.X += 10
+		}
+	}
+	b.cachedLabelRect = b.cachedInner
+	if b.icon != nil && b.iconPlacement == "title" {
+		b.cachedLabelRect.Min.X += 10
+	}
 	b.cachedBg = image.NewUniform(b.backgroundColour)
 	b.cachedCountdownSrc = image.NewUniform(b.countdownColour)
 	b.cachedLabelSrc = image.NewUniform(b.labelColour)
@@ -397,7 +455,10 @@ func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {
 					top := faceAtScale(style, scale)
 					bottom := faceAtScale(fonts.PixelFontDotMatrix, roundedScale(float64(scale), b.labelScale))
 					th, bh := top.Metrics().Height.Ceil(), bottom.Metrics().Height.Ceil()
-					lines := wrapTextLines(bottom, labelText, b.cachedInner.Dx())
+					if b.icon != nil && b.iconPlacement == "title" {
+						bh = max(8, bh)
+					}
+					lines := wrapTextLines(bottom, labelText, b.cachedLabelRect.Dx())
 					height := 2*th + b.lineGap + len(lines)*(bh+b.lineGap)
 					if th > bestHeight && height <= b.cachedInner.Dy() && (b.labelScale >= 1 || bh <= th) && font.MeasureString(top, parts[0]).Ceil() <= b.cachedInner.Dx() && font.MeasureString(top, parts[1]).Ceil() <= b.cachedInner.Dx() {
 						b.cachedCountdownFace.Close()
@@ -418,12 +479,16 @@ func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {
 
 	countdownMetrics := b.cachedCountdownFace.Metrics()
 	labelMetrics := b.cachedLabelFace.Metrics()
-	b.cachedLabelLines = wrapTextLines(b.cachedLabelFace, labelText, b.cachedInner.Dx())
+	b.cachedLabelLines = wrapTextLines(b.cachedLabelFace, labelText, b.cachedLabelRect.Dx())
 	b.cachedCountdownAscent = countdownMetrics.Ascent.Ceil()
 	b.cachedCountdownDescent = countdownMetrics.Descent.Ceil()
 	b.cachedCountdownHeight = (countdownMetrics.Ascent + countdownMetrics.Descent).Ceil()
 	b.cachedLabelAscent = labelMetrics.Ascent.Ceil()
 	b.cachedLabelHeight = (labelMetrics.Ascent + labelMetrics.Descent).Ceil()
+	if b.icon != nil && b.iconPlacement == "title" && b.cachedLabelHeight < 8 {
+		b.cachedLabelAscent += (8 - b.cachedLabelHeight) / 2
+		b.cachedLabelHeight = 8
+	}
 
 	countdownHeight := b.cachedCountdownHeight
 	if b.cachedSplit {
@@ -434,7 +499,7 @@ func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {
 	if len(b.cachedLabelLines) > maxLines {
 		b.cachedLabelLines = b.cachedLabelLines[:maxLines]
 		if maxLines > 0 {
-			b.cachedLabelLines[maxLines-1] = truncateText(b.cachedLabelFace, b.cachedLabelLines[maxLines-1]+"...", b.cachedInner.Dx())
+			b.cachedLabelLines[maxLines-1] = truncateText(b.cachedLabelFace, b.cachedLabelLines[maxLines-1]+"...", b.cachedLabelRect.Dx())
 		}
 	}
 	b.cachedCombinedHeight = countdownHeight
