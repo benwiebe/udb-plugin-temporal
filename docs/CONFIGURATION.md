@@ -122,8 +122,10 @@ The date refreshes at least once per minute and at the next local midnight.
 | Setting | Default | Meaning |
 |---------|---------|---------|
 | `target` | Required | RFC3339 timestamp, `YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD HH:MM`, or `YYYY-MM-DD` |
-| `label` | Empty | Optional label below the countdown |
+| `label` | Empty | Optional event name |
+| `labelPosition` | `top` | Place the label above the countdown; use `bottom` to place it below |
 | `labelColour` | `colour` | Label colour |
+| `countdownLayout` | `auto` | Split days and time across rows when that permits larger text; `singleLine` keeps them on one row |
 | `showSeconds` | `true` | Display seconds |
 | `expiredText` | `NOW` | Text after the target is reached |
 | `labelUppercase` | `false` | Uppercase the label |
@@ -132,7 +134,7 @@ The date refreshes at least once per minute and at the next local midnight.
 | `labelFontScale` | `labelScale` ratio | Optional absolute label pixel scale |
 | `lineGap` | `2` | Nonnegative gap in pixels |
 
-Zone-less targets use `timezone`, or the system local timezone. RFC3339 offsets are authoritative. Countdown days represent 24-hour intervals. Labels wrap and are shortened when they exceed the available height. Disabling seconds still schedules a refresh at expiry rather than waiting for the next full minute.
+Zone-less targets use `timezone`, or the system local timezone. RFC3339 offsets are authoritative. Countdown days represent 24-hour intervals. Automatic row splitting applies when a label is present and font settings are automatic. Labels wrap and are shortened when they exceed the available height. Disabling seconds still schedules a refresh at expiry rather than waiting for the next full minute.
 
 ## Upcoming events board
 

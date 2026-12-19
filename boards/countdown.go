@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/benwiebe/udb-plugin-library/fonts"
 	"github.com/benwiebe/udb-plugin-library/types"
 	"github.com/benwiebe/udb-plugin-temporal/datasources"
 	"github.com/benwiebe/udb-plugin-temporal/helpers"
@@ -21,9 +22,10 @@ import (
 // Configuration fields (via JSON config):
 //   - target: target timestamp string (RFC3339, "2006-01-02 15:04:05", "2006-01-02 15:04", or "2006-01-02"). Required.
 //   - timezone: IANA timezone identifier for interpreting zone-less targets and current time.
-//   - label: optional descriptive label displayed beneath the countdown digits.
+//   - label: optional descriptive label displayed above the countdown digits.
 //   - colour: fallback hex colour for both lines (default "#FFFFFF")
 //   - countdownColour: hex colour for the countdown digits (defaults to colour)
+//   - labelPosition: "top" or "bottom" (default "top")
 //   - labelColour: hex colour for the label line (defaults to colour)
 //   - backgroundColour: hex colour for the background (default "#000000")
 //   - padding: padding in pixels on all sides (default 10% of width/height)
@@ -34,6 +36,7 @@ import (
 //   - fillScreen: when true, removes padding for edge-to-edge rendering (default false)
 //   - horizontalAlign: horizontal text alignment ("left", "center", "right"; default "center")
 //   - verticalAlign: vertical text alignment ("top", "center", "bottom"; default "center")
+//   - countdownLayout: "auto" or "singleLine" (default "auto")
 //   - showSeconds: whether to include seconds in countdown formatting (default true)
 //   - expiredText: text to render once the countdown reaches zero (default "NOW")
 //   - labelUppercase: render the label text in uppercase (default false)
@@ -44,6 +47,7 @@ type CountdownBoard struct {
 	target           time.Time
 	location         *time.Location
 	label            string
+	labelPosition    string
 	countdownColour  color.Color
 	labelColour      color.Color
 	backgroundColour color.Color
@@ -51,6 +55,9 @@ type CountdownBoard struct {
 	verticalAlign    string
 	padding          *int
 	showSeconds      bool
+	countdownLayout  string
+	cachedSplit      bool
+	cachedHasDays    bool
 	expiredText      string
 	labelUppercase   bool
 	labelScale       float64
@@ -107,9 +114,11 @@ func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 	b.countdownColour = color.White
 	b.labelColour = color.White
 	b.backgroundColour = color.Black
+	b.labelPosition = "top"
 	b.horizontalAlign = "center"
 	b.verticalAlign = "center"
 	b.showSeconds = true
+	b.countdownLayout = "auto"
 	b.expiredText = "NOW"
 	b.labelScale = 0.35
 	b.lineGap = 2
@@ -118,12 +127,14 @@ func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 		Target           string   `json:"target"`
 		Timezone         string   `json:"timezone"`
 		Label            string   `json:"label"`
+		LabelPosition    string   `json:"labelPosition"`
 		Colour           string   `json:"colour"`
 		LabelColour      string   `json:"labelColour"`
 		BackgroundColour string   `json:"backgroundColour"`
 		Padding          *int     `json:"padding"`
 		HorizontalAlign  string   `json:"horizontalAlign"`
 		VerticalAlign    string   `json:"verticalAlign"`
+		CountdownLayout  string   `json:"countdownLayout"`
 		ShowSeconds      *bool    `json:"showSeconds"`
 		ExpiredText      string   `json:"expiredText"`
 		LabelUppercase   *bool    `json:"labelUppercase"`
@@ -157,6 +168,12 @@ func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 	}
 	b.target = target
 	b.label = parsed.Label
+	if parsed.LabelPosition != "" {
+		if parsed.LabelPosition != "top" && parsed.LabelPosition != "bottom" {
+			return fmt.Errorf("countdown: invalid labelPosition %q", parsed.LabelPosition)
+		}
+		b.labelPosition = parsed.LabelPosition
+	}
 
 	if parsed.Colour != "" {
 		c, err := helpers.ParseHexColour(parsed.Colour)
@@ -210,6 +227,12 @@ func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 		}
 		b.verticalAlign = parsed.VerticalAlign
 	}
+	if parsed.CountdownLayout != "" {
+		if parsed.CountdownLayout != "auto" && parsed.CountdownLayout != "singleLine" {
+			return fmt.Errorf("countdown: invalid countdownLayout %q", parsed.CountdownLayout)
+		}
+		b.countdownLayout = parsed.CountdownLayout
+	}
 	if parsed.ShowSeconds != nil {
 		b.showSeconds = *parsed.ShowSeconds
 	}
@@ -251,13 +274,32 @@ func (b *CountdownBoard) Render(types.RenderContext) types.AnimationFrame {
 
 	countdownText := formatCountdownText(b.target.Sub(now), b.showSeconds, b.expiredText)
 	labelText := b.renderLabel()
+	hasDays := strings.Contains(countdownText, " ") && now.Before(b.target)
+	if hasDays != b.cachedHasDays {
+		next := *b
+		next.cachedCountdownFace, next.cachedLabelFace = nil, nil
+		if err := next.buildCache(b.cachedDims); err == nil {
+			b.cachedCountdownFace.Close()
+			if b.cachedLabelFace != nil {
+				b.cachedLabelFace.Close()
+			}
+			*b = next
+		}
+	}
 
 	img := image.NewRGBA(image.Rect(0, 0, b.cachedDims.Width, b.cachedDims.Height))
 	draw.Draw(img, img.Bounds(), b.cachedBg, image.Point{}, draw.Src)
 
-	countdownText = truncateText(b.cachedCountdownFace, countdownText, b.cachedInner.Dx())
+	countdownLines := []string{countdownText}
+	if b.cachedSplit && hasDays {
+		countdownLines = strings.SplitN(countdownText, " ", 2)
+	}
+	for i := range countdownLines {
+		countdownLines[i] = truncateText(b.cachedCountdownFace, countdownLines[i], b.cachedInner.Dx())
+	}
+	countdownText = countdownLines[0]
 	content := img.SubImage(b.cachedInner).(draw.Image)
-	if labelText == "" {
+	if labelText == "" && len(countdownLines) == 1 {
 		textWidth := font.MeasureString(b.cachedCountdownFace, countdownText).Ceil()
 		x := alignedX(b.cachedInner, textWidth, b.horizontalAlign)
 		y := alignedBaselineY(b.cachedInner, b.cachedCountdownAscent, b.cachedCountdownHeight, b.cachedCountdownDescent, b.verticalAlign)
@@ -265,12 +307,22 @@ func (b *CountdownBoard) Render(types.RenderContext) types.AnimationFrame {
 	} else {
 		blockTop := alignedBlockTop(b.cachedInner, b.cachedCombinedHeight, b.verticalAlign)
 
-		countdownWidth := font.MeasureString(b.cachedCountdownFace, countdownText).Ceil()
-		countdownX := alignedX(b.cachedInner, countdownWidth, b.horizontalAlign)
-		countdownY := blockTop + b.cachedCountdownAscent
-		drawTextLine(content, b.cachedCountdownFace, b.cachedCountdownSrc, countdownText, countdownX, countdownY)
+		countdownTop := blockTop
+		labelTop := blockTop
+		labelBlockHeight := len(b.cachedLabelLines) * (b.cachedLabelHeight + b.lineGap)
+		if b.labelPosition == "top" {
+			countdownTop += labelBlockHeight
+		} else {
+			labelTop += len(countdownLines) * (b.cachedCountdownHeight + b.lineGap)
+		}
+		for i, line := range countdownLines {
+			countdownWidth := font.MeasureString(b.cachedCountdownFace, line).Ceil()
+			countdownX := alignedX(b.cachedInner, countdownWidth, b.horizontalAlign)
+			countdownY := countdownTop + b.cachedCountdownAscent + i*(b.cachedCountdownHeight+b.lineGap)
+			drawTextLine(content, b.cachedCountdownFace, b.cachedCountdownSrc, line, countdownX, countdownY)
+		}
 
-		labelY := blockTop + b.cachedCountdownHeight + b.lineGap + b.cachedLabelAscent
+		labelY := labelTop + b.cachedLabelAscent
 		for _, line := range b.cachedLabelLines {
 			labelWidth := font.MeasureString(b.cachedLabelFace, line).Ceil()
 			labelX := alignedX(b.cachedInner, labelWidth, b.horizontalAlign)
@@ -306,6 +358,8 @@ func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {
 		b.cachedLabelFace.Close()
 	}
 	b.cachedLabelLines = nil
+	b.cachedSplit = false
+	b.cachedHasDays = b.target.Sub(b.datasource.GetData().(time.Time)) >= 24*time.Hour
 
 	b.cachedDims = dimensions
 	b.cachedInner = resolveInnerRect(dimensions, b.padding)
@@ -334,6 +388,33 @@ func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {
 		return fmt.Errorf("countdown: %w", err)
 	}
 	b.cachedCountdownFace, b.cachedLabelFace = countdownFace, labelFace
+	if b.countdownLayout == "auto" && b.cachedHasDays && !hasFontOptions(b.fontOptions) && !hasFontOptions(b.labelFontOptions) {
+		parts := strings.SplitN(countdownSample, " ", 2)
+		if len(parts) == 2 {
+			bestHeight := countdownFace.Metrics().Height.Ceil()
+			for _, style := range []fonts.PixelFontStyle{fonts.PixelFontDotMatrix, fonts.PixelFontCondensed} {
+				for scale := 1; scale <= b.cachedInner.Dy(); scale++ {
+					top := faceAtScale(style, scale)
+					bottom := faceAtScale(fonts.PixelFontDotMatrix, roundedScale(float64(scale), b.labelScale))
+					th, bh := top.Metrics().Height.Ceil(), bottom.Metrics().Height.Ceil()
+					lines := wrapTextLines(bottom, labelText, b.cachedInner.Dx())
+					height := 2*th + b.lineGap + len(lines)*(bh+b.lineGap)
+					if th > bestHeight && height <= b.cachedInner.Dy() && (b.labelScale >= 1 || bh <= th) && font.MeasureString(top, parts[0]).Ceil() <= b.cachedInner.Dx() && font.MeasureString(top, parts[1]).Ceil() <= b.cachedInner.Dx() {
+						b.cachedCountdownFace.Close()
+						b.cachedLabelFace.Close()
+						b.cachedCountdownFace, b.cachedLabelFace = top, bottom
+						b.cachedSplit, bestHeight = true, th
+					} else {
+						top.Close()
+						bottom.Close()
+					}
+					if th > b.cachedInner.Dy() {
+						break
+					}
+				}
+			}
+		}
+	}
 
 	countdownMetrics := b.cachedCountdownFace.Metrics()
 	labelMetrics := b.cachedLabelFace.Metrics()
@@ -344,7 +425,11 @@ func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {
 	b.cachedLabelAscent = labelMetrics.Ascent.Ceil()
 	b.cachedLabelHeight = (labelMetrics.Ascent + labelMetrics.Descent).Ceil()
 
-	available := b.cachedInner.Dy() - b.cachedCountdownHeight - b.lineGap
+	countdownHeight := b.cachedCountdownHeight
+	if b.cachedSplit {
+		countdownHeight = 2*b.cachedCountdownHeight + b.lineGap
+	}
+	available := b.cachedInner.Dy() - countdownHeight - b.lineGap
 	maxLines := max(0, (available+b.lineGap)/(b.cachedLabelHeight+b.lineGap))
 	if len(b.cachedLabelLines) > maxLines {
 		b.cachedLabelLines = b.cachedLabelLines[:maxLines]
@@ -352,7 +437,7 @@ func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {
 			b.cachedLabelLines[maxLines-1] = truncateText(b.cachedLabelFace, b.cachedLabelLines[maxLines-1]+"...", b.cachedInner.Dx())
 		}
 	}
-	b.cachedCombinedHeight = b.cachedCountdownHeight
+	b.cachedCombinedHeight = countdownHeight
 	if len(b.cachedLabelLines) > 0 {
 		b.cachedCombinedHeight += b.lineGap + len(b.cachedLabelLines)*b.cachedLabelHeight + (len(b.cachedLabelLines)-1)*b.lineGap
 	}

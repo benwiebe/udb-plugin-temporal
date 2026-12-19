@@ -506,3 +506,69 @@ func TestCountdownFontOverrides(t *testing.T) {
 		t.Fatalf("unexpected countdown font dimensions: countdown=%d label=%d total=%d", b.cachedCountdownHeight, b.cachedLabelHeight, b.cachedCombinedHeight)
 	}
 }
+
+func TestCountdownAutomaticRows(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
+	dims := types.BoardDimensions{Width: 64, Height: 32}
+	cfg := `{"fillScreen":true,"target":"2027-05-22","label":"Wedding","colour":"#32a852","labelColour":"#0000FF","expiredText":"TODAY"}`
+	b := NewCountdownBoard()
+	if err := b.Init(json.RawMessage(cfg), ds, dims); err != nil {
+		t.Fatal(err)
+	}
+	if !b.cachedSplit || b.cachedCountdownHeight <= 7 || b.cachedCombinedHeight > 32 {
+		t.Fatalf("split=%v height=%d total=%d", b.cachedSplit, b.cachedCountdownHeight, b.cachedCombinedHeight)
+	}
+	b.Render(types.RenderContext{})
+	single := NewCountdownBoard()
+	cfg = strings.TrimSuffix(cfg, "}") + `,"countdownLayout":"singleLine"}`
+	if err := single.Init(json.RawMessage(cfg), ds, dims); err != nil {
+		t.Fatal(err)
+	}
+	if single.cachedSplit {
+		t.Fatal("singleLine split the countdown")
+	}
+	ds.data = b.target.Add(-time.Hour)
+	b.Render(types.RenderContext{})
+	if b.cachedSplit || b.cachedHasDays {
+		t.Fatal("layout did not update on the final day")
+	}
+	ds.data = b.target
+	b.Render(types.RenderContext{})
+}
+
+func TestCountdownLabelPosition(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
+	for _, tc := range []struct {
+		config string
+		top    bool
+	}{
+		{`{"target":"2027-05-22","label":"Wedding","fillScreen":true,"colour":"#00ff00","labelColour":"#0000ff"}`, true},
+		{`{"target":"2027-05-22","label":"Wedding","fillScreen":true,"colour":"#00ff00","labelColour":"#0000ff","labelPosition":"bottom"}`, false},
+	} {
+		b := NewCountdownBoard()
+		if err := b.Init(json.RawMessage(tc.config), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+			t.Fatal(err)
+		}
+		img := b.Render(types.RenderContext{}).Img
+		greenY, blueY := 32, 32
+		for y := 0; y < 32; y++ {
+			for x := 0; x < 64; x++ {
+				r, g, blue, _ := img.At(x, y).RGBA()
+				if r == 0 && g > 0 && blue == 0 && y < greenY {
+					greenY = y
+				}
+				if r == 0 && g == 0 && blue > 0 && y < blueY {
+					blueY = y
+				}
+			}
+		}
+		if greenY == 32 || blueY == 32 || (blueY < greenY) != tc.top {
+			t.Fatalf("top=%v green y=%d blue y=%d", tc.top, greenY, blueY)
+		}
+	}
+	if err := NewCountdownBoard().Init(json.RawMessage(`{"target":"2027-05-22","labelPosition":"middle"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+		t.Fatal("accepted invalid labelPosition")
+	}
+}
