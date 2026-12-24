@@ -46,6 +46,41 @@ func localCalendar(t *testing.T, events string, now time.Time, config map[string
 	return ds
 }
 
+func TestCalendarFreeAndDurationFilters(t *testing.T) {
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	events := "BEGIN:VEVENT\r\nUID:free\r\nDTSTART:20300101T010000Z\r\nDTEND:20300101T020000Z\r\nTRANSP:TRANSPARENT\r\nRRULE:FREQ=DAILY;COUNT=2\r\nEND:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\nUID:long\r\nDTSTART:20300101T010000Z\r\nDTEND:20300102T010001Z\r\nEND:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\nUID:boundary\r\nDTSTART:20300101T010000Z\r\nDTEND:20300102T010000Z\r\nEND:VEVENT\r\n"
+	for _, tc := range []struct {
+		name   string
+		config map[string]any
+		want   int
+	}{
+		{"defaults", map[string]any{}, 4},
+		{"filtered", map[string]any{"excludeFree": true, "maxDurationSeconds": 86400}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := localCalendar(t, events, now, tc.config)
+			if err := ds.refresh(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			got := ds.GetData().(CalendarEventsData).Events
+			if len(got) != tc.want {
+				t.Fatalf("got events %+v, want %d", got, tc.want)
+			}
+			if tc.name == "filtered" && got[0].ID != "boundary" {
+				t.Fatalf("unexpected event: %+v", got[0])
+			}
+		})
+	}
+	for _, value := range []int{0, -1} {
+		d := newCalendarEventsPollingDatasource()
+		if err := d.initCommon(calendarEventsPollingConfig{MaxDurationSeconds: &value}); err == nil {
+			t.Fatalf("accepted maxDurationSeconds=%d", value)
+		}
+	}
+}
+
 func TestUnchangedCalendarReplenishesEventsAndAdvancesRecurrenceWindow(t *testing.T) {
 	now := time.Date(2030, 1, 1, 8, 0, 0, 0, time.UTC)
 	events := "BEGIN:VEVENT\r\nUID:daily\r\nDTSTART:20300101T090000Z\r\nDTEND:20300101T100000Z\r\nRRULE:FREQ=DAILY;COUNT=10\r\nSUMMARY:Daily\r\nEND:VEVENT\r\n"

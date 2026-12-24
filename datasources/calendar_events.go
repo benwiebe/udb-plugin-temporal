@@ -27,6 +27,7 @@ type CalendarEvent struct {
 	Start       time.Time // Event start time
 	End         time.Time // Event end time
 	AllDay      bool      // True for all-day events
+	Free        bool      // True when the event is transparent to free/busy searches
 	Location    string    // Event location string
 	Description string    // Event description text
 }
@@ -40,12 +41,14 @@ type CalendarEventsData struct {
 }
 
 type calendarEventsPollingConfig struct {
-	RefreshSeconds *int   `json:"refreshSeconds"`
-	LookBackDays   *int   `json:"lookBackDays"`
-	LookAheadDays  *int   `json:"lookAheadDays"`
-	MaxEvents      *int   `json:"maxEvents"`
-	IncludeAllDay  *bool  `json:"includeAllDay"`
-	Timezone       string `json:"timezone"`
+	RefreshSeconds     *int   `json:"refreshSeconds"`
+	LookBackDays       *int   `json:"lookBackDays"`
+	LookAheadDays      *int   `json:"lookAheadDays"`
+	MaxEvents          *int   `json:"maxEvents"`
+	IncludeAllDay      *bool  `json:"includeAllDay"`
+	ExcludeFree        *bool  `json:"excludeFree"`
+	MaxDurationSeconds *int   `json:"maxDurationSeconds"`
+	Timezone           string `json:"timezone"`
 }
 
 // calendarEventsPollingDatasource provides thread-safe background polling, caching,
@@ -66,6 +69,8 @@ type calendarEventsPollingDatasource struct {
 	lookAhead        time.Duration
 	maxEvents        int
 	includeAllDay    bool
+	excludeFree      bool
+	maxDuration      time.Duration
 	location         *time.Location
 	source           string
 	fetcher          func(context.Context) ([]CalendarEvent, error)
@@ -113,6 +118,15 @@ func (d *calendarEventsPollingDatasource) initCommon(cfg calendarEventsPollingCo
 	}
 	if cfg.IncludeAllDay != nil {
 		d.includeAllDay = *cfg.IncludeAllDay
+	}
+	if cfg.ExcludeFree != nil {
+		d.excludeFree = *cfg.ExcludeFree
+	}
+	if cfg.MaxDurationSeconds != nil {
+		if *cfg.MaxDurationSeconds <= 0 || int64(*cfg.MaxDurationSeconds) > int64((1<<63-1)/time.Second) {
+			return fmt.Errorf("calendar-events: maxDurationSeconds must be > 0 and fit in a time.Duration")
+		}
+		d.maxDuration = time.Duration(*cfg.MaxDurationSeconds) * time.Second
 	}
 	if cfg.Timezone != "" {
 		location, err := time.LoadLocation(cfg.Timezone)
@@ -270,6 +284,12 @@ func (d *calendarEventsPollingDatasource) filterUpcoming(events []CalendarEvent)
 		if event.AllDay && !d.includeAllDay {
 			continue
 		}
+		if d.excludeFree && event.Free {
+			continue
+		}
+		if d.maxDuration > 0 && event.End.Sub(event.Start) > d.maxDuration {
+			continue
+		}
 		filtered = append(filtered, event)
 	}
 
@@ -282,7 +302,7 @@ func calendarEventsEqual(a, b []CalendarEvent) bool {
 	}
 	for i := range a {
 		if !a[i].Start.Equal(b[i].Start) || !a[i].End.Equal(b[i].End) ||
-			a[i].ID != b[i].ID || a[i].Title != b[i].Title || a[i].AllDay != b[i].AllDay ||
+			a[i].ID != b[i].ID || a[i].Title != b[i].Title || a[i].AllDay != b[i].AllDay || a[i].Free != b[i].Free ||
 			a[i].Location != b[i].Location || a[i].Description != b[i].Description {
 			return false
 		}
@@ -378,6 +398,7 @@ func convertICalEvent(rawEvent ical.Event, location *time.Location, windowStart,
 	}
 	locText, _ := rawEvent.Props.Text(ical.PropLocation)
 	description, _ := rawEvent.Props.Text(ical.PropDescription)
+	transparency, _ := rawEvent.Props.Text("TRANSP")
 	uid, _ := rawEvent.Props.Text(ical.PropUID)
 	if uid == "" {
 		uid = start.Format(time.RFC3339)
@@ -403,6 +424,7 @@ func convertICalEvent(rawEvent ical.Event, location *time.Location, windowStart,
 		Start:       start,
 		End:         end,
 		AllDay:      allDay,
+		Free:        strings.EqualFold(strings.TrimSpace(transparency), "TRANSPARENT"),
 		Location:    locText,
 		Description: description,
 	}

@@ -184,9 +184,13 @@ Both backends supply `benwiebe/udb-plugin-temporal/calendar-events` and share th
 | `lookAheadDays` | `30` | Positive query/expansion horizon |
 | `maxEvents` | `10` | Positive cap on events sent to boards after filtering and sorting |
 | `includeAllDay` | `true` | Include all-day events |
+| `excludeFree` | `false` | Exclude events marked free (`TRANSP:TRANSPARENT`) |
+| `maxDurationSeconds` | Unset | Exclude events longer than this positive number of seconds; events exactly at the limit are included |
 | `timezone` | System local timezone | Interpretation of floating times and all-day dates |
 
 Window days are 24-hour durations. Expired events are filtered out; lookback allows retrieval/expansion of ongoing events, not display of historical events. Increase lookback for long-running recurring events, especially with server-side CalDAV expansion. All-day ends are exclusive calendar dates, and recurring all-day durations follow calendar days across DST changes.
+
+For example, `"excludeFree": true, "maxDurationSeconds": 86400` excludes free events and events longer than 24 elapsed hours. Events without an explicit transparent setting remain eligible. Duration is measured between start and end instants, including for all-day events, so daylight saving transitions can affect their elapsed duration. These filters also apply to calendar scheduling facts.
 
 Set datasource `maxEvents` above the board's visible count to keep later cached events available between polls. Successful refreshes sort by start time and retain ongoing events. Failed refreshes keep the last good result and continue retrying; an initial outage does not disable the datasource. Context cancellation stops polling.
 
