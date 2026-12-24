@@ -424,7 +424,7 @@ func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {
 	b.cachedCountdownSrc = image.NewUniform(b.countdownColour)
 	b.cachedLabelSrc = image.NewUniform(b.labelColour)
 
-	countdownSample := maxCountdownSample(formatCountdownText(b.target.Sub(time.Now()), b.showSeconds, b.expiredText), b.showSeconds, b.expiredText)
+	countdownSample := maxCountdownSample(formatCountdownText(b.target.Sub(b.datasource.GetData().(time.Time)), b.showSeconds, b.expiredText), b.cachedHasDays, b.showSeconds, b.expiredText)
 	labelText := b.renderLabel()
 	if labelText == "" {
 		face, err := configuredTextFace(countdownSample, b.cachedInner.Dx(), b.cachedInner.Dy(), b.fontOptions)
@@ -572,10 +572,13 @@ func formatCountdownText(remaining time.Duration, showSeconds bool, expiredText 
 	return fmt.Sprintf("%02d:%02d", totalHours, minutes)
 }
 
-func maxCountdownSample(currentText string, showSeconds bool, expiredText string) string {
-	sample := "999d 23:59"
+func maxCountdownSample(currentText string, hasDays, showSeconds bool, expiredText string) string {
+	sample := "23:59"
 	if showSeconds {
-		sample = "999d 23:59:59"
+		sample = "23:59:59"
+	}
+	if hasDays {
+		sample = "999d " + sample
 	}
 	if len(currentText) > len(sample) {
 		sample = currentText

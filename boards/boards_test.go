@@ -7,6 +7,7 @@ import udbctx "context"
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"reflect"
@@ -537,6 +538,38 @@ func TestCountdownAutomaticRows(t *testing.T) {
 	}
 	ds.data = b.target
 	udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{}))
+}
+
+func TestCountdownFinalDaySizing(t *testing.T) {
+	for _, seconds := range []bool{false, true} {
+		for _, label := range []string{"", "Wedding"} {
+			t.Run(fmt.Sprintf("seconds=%t/label=%q", seconds, label), func(t *testing.T) {
+				target := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+				ds := &testDatasource{kind: datasources.CurrentTimeType, data: target.Add(-25 * time.Hour)}
+				cfg, _ := json.Marshal(map[string]any{"target": target.Format(time.RFC3339), "label": label, "showSeconds": seconds, "fillScreen": true})
+				b := NewCountdownBoard()
+				if err := b.Init(udbctx.Background(), cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+					t.Fatal(err)
+				}
+				ds.data = target.Add(-23*time.Hour - 59*time.Minute)
+				udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{}))
+				fresh := NewCountdownBoard()
+				if err := fresh.Init(udbctx.Background(), cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+					t.Fatal(err)
+				}
+				if b.cachedHasDays || b.cachedSplit || b.cachedCountdownHeight != fresh.cachedCountdownHeight {
+					t.Fatalf("final-day layout differs from fresh board: days=%v split=%v height=%d fresh=%d", b.cachedHasDays, b.cachedSplit, b.cachedCountdownHeight, fresh.cachedCountdownHeight)
+				}
+				if b.cachedCountdownHeight <= 5 {
+					t.Fatalf("final-day text is too small: height=%d", b.cachedCountdownHeight)
+				}
+				sample := maxCountdownSample("", false, seconds, "NOW")
+				if font.MeasureString(b.cachedCountdownFace, sample).Ceil() > b.cachedInner.Dx() {
+					t.Fatalf("final-day sample %q does not fit", sample)
+				}
+			})
+		}
+	}
 }
 
 func TestCountdownLabelPosition(t *testing.T) {
