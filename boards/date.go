@@ -1,5 +1,7 @@
 package boards
 
+import udbctx "context"
+
 import (
 	"encoding/json"
 	"fmt"
@@ -68,15 +70,12 @@ func (b *DateBoard) GetSupportedDimensions() []types.BoardDimensions {
 	return []types.BoardDimensions{}
 }
 
-// GetType returns the board type (dynamic animation frame generation).
-func (b *DateBoard) GetType() types.BoardType { return types.BoardTypeDynamic }
-
 // GetDatasourceType returns the expected datasource type (CurrentTimeType).
 func (b *DateBoard) GetDatasourceType() string { return datasources.CurrentTimeType }
 
 // Init parses configuration, validates display dimensions, binds the datasource,
 // and precomputes typography metrics based on the longest potential date string.
-func (b *DateBoard) Init(cfg json.RawMessage, datasource types.Datasource, dimensions types.BoardDimensions) error {
+func (b *DateBoard) Init(_ udbctx.Context, cfg json.RawMessage, datasource types.Datasource, dimensions types.BoardDimensions) error {
 	if datasource == nil || datasource.GetType() != datasources.CurrentTimeType {
 		return fmt.Errorf("date: expected a current-time datasource, got %T", datasource)
 	}
@@ -172,7 +171,7 @@ func (b *DateBoard) Init(cfg json.RawMessage, datasource types.Datasource, dimen
 // Render produces an animation frame displaying the current date.
 // Duration is calculated to expire at local midnight or after 1 second max,
 // ensuring the date promptly flips over at midnight.
-func (b *DateBoard) Render(types.RenderContext) types.AnimationFrame {
+func (b *DateBoard) Render(udbctx.Context, types.RenderContext) (types.AnimationFrame, error) {
 	t := b.datasource.GetData().(time.Time)
 	if b.location != nil {
 		t = t.In(b.location)
@@ -200,7 +199,7 @@ func (b *DateBoard) Render(types.RenderContext) types.AnimationFrame {
 	d.DrawString(dateStr)
 
 	nextMidnight := time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, t.Location())
-	return types.AnimationFrame{Img: img, Duration: min(time.Minute, nextMidnight.Sub(t))}
+	return types.AnimationFrame{Img: img, Duration: min(time.Minute, nextMidnight.Sub(t))}, nil
 }
 
 func (b *DateBoard) buildCache(dimensions types.BoardDimensions) error {

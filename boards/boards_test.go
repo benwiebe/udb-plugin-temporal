@@ -2,6 +2,8 @@
 // clock-date, countdown, and upcoming-events boards.
 package boards
 
+import udbctx "context"
+
 import (
 	"context"
 	"encoding/json"
@@ -24,13 +26,13 @@ type testDatasource struct {
 	kind string
 }
 
-func (d *testDatasource) GetId() string                { return "test" }
-func (d *testDatasource) GetName() string              { return "Test" }
-func (d *testDatasource) GetType() string              { return d.kind }
-func (d *testDatasource) Init(json.RawMessage) error   { return nil }
-func (d *testDatasource) GetData() any                 { return d.data }
-func (d *testDatasource) Start(context.Context) error  { return nil }
-func (d *testDatasource) DataChanged() <-chan struct{} { return nil }
+func (d *testDatasource) GetId() string                               { return "test" }
+func (d *testDatasource) GetName() string                             { return "Test" }
+func (d *testDatasource) GetType() string                             { return d.kind }
+func (d *testDatasource) Init(context.Context, json.RawMessage) error { return nil }
+func (d *testDatasource) GetData() any                                { return d.data }
+func (d *testDatasource) Start(context.Context) error                 { return nil }
+func (d *testDatasource) DataChanged() <-chan struct{}                { return nil }
 
 func TestUpcomingEventsTimeTransitionsAndProviderIndependence(t *testing.T) {
 	now := time.Date(2030, 1, 1, 8, 0, 0, 0, time.UTC)
@@ -39,7 +41,7 @@ func TestUpcomingEventsTimeTransitionsAndProviderIndependence(t *testing.T) {
 		Events:      []datasources.CalendarEvent{{ID: "meeting", Title: "Planning", Start: now.Add(time.Hour), End: now.Add(2 * time.Hour)}},
 	}}
 	b := NewUpcomingEventsBoard()
-	if err := b.Init(json.RawMessage(`{"timezone":"UTC"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"timezone":"UTC"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if lines := b.lines(now); lines[0].text != "Today 09:00" || lines[1].text != "Planning" {
@@ -53,7 +55,7 @@ func TestUpcomingEventsTimeTransitionsAndProviderIndependence(t *testing.T) {
 	if lines := b.lines(now); len(lines) != 1 || lines[0].text != "No events" {
 		t.Fatalf("ended event should disappear without a poll: %+v", lines)
 	}
-	if frame := b.Render(types.RenderContext{Now: now}); frame.Duration != time.Second || frame.Img.Bounds() != image.Rect(0, 0, 64, 32) {
+	if frame := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: now})); frame.Duration != time.Second || frame.Img.Bounds() != image.Rect(0, 0, 64, 32) {
 		t.Fatalf("bad frame: %+v", frame)
 	}
 }
@@ -62,7 +64,7 @@ func TestUpcomingEventsDistinguishesUnavailableEmptyAndStale(t *testing.T) {
 	now := time.Now()
 	ds := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{LastError: "offline"}}
 	b := NewUpcomingEventsBoard()
-	if err := b.Init(nil, ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
+	if err := b.Init(udbctx.Background(), nil, ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
 	if lines := b.lines(now); lines[1].text != "unavailable" {
@@ -86,7 +88,7 @@ func TestUpcomingEventsWrapsTitlesAndFitsList(t *testing.T) {
 	}}}
 	for _, dims := range []types.BoardDimensions{{Width: 64, Height: 32}, {Width: 128, Height: 64}} {
 		b := NewUpcomingEventsBoard()
-		if err := b.Init(json.RawMessage(`{"maxEvents":2,"padding":2}`), ds, dims); err != nil {
+		if err := b.Init(udbctx.Background(), json.RawMessage(`{"maxEvents":2,"padding":2}`), ds, dims); err != nil {
 			t.Fatal(err)
 		}
 		lines := b.lines(now)
@@ -102,7 +104,7 @@ func TestUpcomingEventsWrapsTitlesAndFitsList(t *testing.T) {
 		if !strings.Contains(lines[len(lines)-1].text, "event") && dims.Width == 128 {
 			t.Fatalf("second event missing: %+v", lines)
 		}
-		assertPadding(t, b.Render(types.RenderContext{Now: time.Now()}).Img, 2, color.Black)
+		assertPadding(t, udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: time.Now()})).Img, 2, color.Black)
 	}
 }
 
@@ -116,7 +118,7 @@ func TestUpcomingEventsScrolling(t *testing.T) {
 	}
 	ds := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{LastUpdated: now, Events: events}}
 	b := NewUpcomingEventsBoard()
-	if err := b.Init(json.RawMessage(`{"timezone":"UTC","padding":2,"maxEvents":2,"showLocation":true,"scrollText":true,"scrollSpeed":10}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"timezone":"UTC","padding":2,"maxEvents":2,"showLocation":true,"scrollText":true,"scrollSpeed":10}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
 	lines := b.lines(now)
@@ -125,7 +127,7 @@ func TestUpcomingEventsScrolling(t *testing.T) {
 	}
 
 	render := func(elapsed time.Duration) types.AnimationFrame {
-		return b.Render(types.RenderContext{Now: now.Add(elapsed), Elapsed: elapsed})
+		return udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: now.Add(elapsed), Elapsed: elapsed}))
 	}
 	start := render(0)
 	if start.Duration != 100*time.Millisecond {
@@ -159,10 +161,10 @@ func TestUpcomingEventsScrolling(t *testing.T) {
 	ds.data = datasources.CalendarEventsData{LastUpdated: now, Events: events}
 	updated := render(4 * time.Second)
 	fresh := NewUpcomingEventsBoard()
-	if err := fresh.Init(json.RawMessage(`{"timezone":"UTC","padding":2,"maxEvents":2,"showLocation":true,"scrollText":true,"scrollSpeed":10}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := fresh.Init(udbctx.Background(), json.RawMessage(`{"timezone":"UTC","padding":2,"maxEvents":2,"showLocation":true,"scrollText":true,"scrollSpeed":10}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(updated.Img, fresh.Render(types.RenderContext{Now: now.Add(4 * time.Second)}).Img) {
+	if !reflect.DeepEqual(updated.Img, udbRenderValue(fresh.Render(udbctx.Background(), types.RenderContext{Now: now.Add(4 * time.Second)})).Img) {
 		t.Fatal("changed text did not start at the beginning")
 	}
 }
@@ -173,34 +175,34 @@ func TestUpcomingEventsScrollLocationAndStatus(t *testing.T) {
 		LastUpdated: now, Events: []datasources.CalendarEvent{{Title: "Meeting", Location: "A very long location for this meeting", Start: now.Add(24 * time.Hour), End: now.Add(25 * time.Hour)}},
 	}}
 	b := NewUpcomingEventsBoard()
-	if err := b.Init(json.RawMessage(`{"padding":2,"timezone":"UTC","showLocation":true,"scrollText":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"padding":2,"timezone":"UTC","showLocation":true,"scrollText":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
 	lines := b.lines(now)
 	if len(lines) != 3 || lines[0].text != "Tomorrow 08:00" || lines[2].text != "A very long location for this meeting" {
 		t.Fatalf("date or location was shortened: %+v", lines)
 	}
-	first := b.Render(types.RenderContext{Now: now})
-	second := b.Render(types.RenderContext{Now: now.Add(2 * time.Second), Elapsed: 2 * time.Second})
+	first := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: now}))
+	second := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: now.Add(2 * time.Second), Elapsed: 2 * time.Second}))
 	if reflect.DeepEqual(first.Img, second.Img) {
 		t.Fatal("long date and location did not scroll")
 	}
 	assertPadding(t, second.Img, 2, color.Black)
 
 	ds.data = datasources.CalendarEventsData{LastUpdated: now}
-	if err := b.Init(json.RawMessage(`{"padding":2,"scrollText":true,"emptyText":"A very long empty calendar message"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"padding":2,"scrollText":true,"emptyText":"A very long empty calendar message"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
-	first = b.Render(types.RenderContext{Now: now})
-	second = b.Render(types.RenderContext{Now: now, Elapsed: 2 * time.Second})
+	first = udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: now}))
+	second = udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: now, Elapsed: 2 * time.Second}))
 	if reflect.DeepEqual(first.Img, second.Img) {
 		t.Fatal("long empty calendar message did not scroll")
 	}
 	ds.data = datasources.CalendarEventsData{LastUpdated: now}
-	if err := b.Init(json.RawMessage(`{"padding":2,"scrollText":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"padding":2,"scrollText":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
-	if frame := b.Render(types.RenderContext{Now: now}); frame.Duration != time.Second {
+	if frame := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: now})); frame.Duration != time.Second {
 		t.Fatalf("fitting text should refresh once a second: %v", frame.Duration)
 	}
 }
@@ -208,7 +210,7 @@ func TestUpcomingEventsScrollLocationAndStatus(t *testing.T) {
 func TestUpcomingEventsScrollSpeedValidation(t *testing.T) {
 	ds := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{}}
 	for _, cfg := range []string{`{"scrollSpeed":0}`, `{"scrollSpeed":-1}`, `{"scrollSpeed":61}`} {
-		if err := NewUpcomingEventsBoard().Init(json.RawMessage(cfg), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+		if err := NewUpcomingEventsBoard().Init(udbctx.Background(), json.RawMessage(cfg), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
 			t.Fatalf("accepted invalid configuration %s", cfg)
 		}
 	}
@@ -219,7 +221,7 @@ func TestUpcomingAllDayAndTimezone(t *testing.T) {
 	now := time.Date(2030, 1, 1, 23, 0, 0, 0, loc)
 	ds := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{LastUpdated: now}}
 	b := NewUpcomingEventsBoard()
-	if err := b.Init(json.RawMessage(`{"timezone":"America/Toronto"}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"timezone":"America/Toronto"}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
 	event := datasources.CalendarEvent{Start: time.Date(2030, 1, 2, 0, 0, 0, 0, loc), End: time.Date(2030, 1, 3, 0, 0, 0, 0, loc), AllDay: true}
@@ -245,18 +247,18 @@ func TestBoardValidation(t *testing.T) {
 		if b.GetDatasourceType() == datasources.CalendarEventsType {
 			ds = calendar
 		}
-		if err := b.Init(cfg, nil, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
-			t.Fatalf("%s accepts nil datasource", b.GetId())
+		if err := b.Init(udbctx.Background(), cfg, nil, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+			t.Fatalf("%s accepts nil datasource", b.GetName())
 		}
-		if err := b.Init(cfg, ds, types.BoardDimensions{}); err == nil {
-			t.Fatalf("%s accepts invalid dimensions", b.GetId())
+		if err := b.Init(udbctx.Background(), cfg, ds, types.BoardDimensions{}); err == nil {
+			t.Fatalf("%s accepts invalid dimensions", b.GetName())
 		}
-		if err := b.Init(json.RawMessage(`{"target":"2030-01-01","padding":100}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
-			t.Fatalf("%s accepts padding that hides all text", b.GetId())
+		if err := b.Init(udbctx.Background(), json.RawMessage(`{"target":"2030-01-01","padding":100}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+			t.Fatalf("%s accepts padding that hides all text", b.GetName())
 		}
 	}
 	wrong := &testDatasource{kind: datasources.CalendarEventsType, data: "wrong shape"}
-	if err := NewUpcomingEventsBoard().Init(nil, wrong, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+	if err := NewUpcomingEventsBoard().Init(udbctx.Background(), nil, wrong, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
 		t.Fatal("accepted invalid calendar data shape")
 	}
 }
@@ -268,7 +270,7 @@ func TestCountdownLabelScaleAndLayout(t *testing.T) {
 	for _, ratio := range []float64{0.35, 1.0} {
 		b := NewCountdownBoard()
 		cfg, _ := json.Marshal(map[string]any{"target": "2030-01-06T00:00:00Z", "label": "Birthday", "labelScale": ratio, "padding": 0})
-		if err := b.Init(cfg, ds, types.BoardDimensions{Width: 256, Height: 128}); err != nil {
+		if err := b.Init(udbctx.Background(), cfg, ds, types.BoardDimensions{Width: 256, Height: 128}); err != nil {
 			t.Fatal(err)
 		}
 		heights = append(heights, b.cachedLabelHeight)
@@ -280,7 +282,7 @@ func TestCountdownLabelScaleAndLayout(t *testing.T) {
 		t.Fatalf("labelScale had no effect: %v", heights)
 	}
 	b := NewCountdownBoard()
-	if err := b.Init(json.RawMessage(`{"target":"2030-01-06","label":"A very long label that must wrap and fit the panel","padding":2}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"target":"2030-01-06","label":"A very long label that must wrap and fit the panel","padding":2}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if b.cachedCombinedHeight > b.cachedInner.Dy() {
@@ -289,17 +291,17 @@ func TestCountdownLabelScaleAndLayout(t *testing.T) {
 	if b.cachedLabelHeight > b.cachedCountdownHeight {
 		t.Fatal("default label should not be larger than the countdown")
 	}
-	assertPadding(t, b.Render(types.RenderContext{Now: time.Now()}).Img, 2, color.Black)
+	assertPadding(t, udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: time.Now()})).Img, 2, color.Black)
 }
 
 func TestCountdownRefreshesAtExpiryWithoutSeconds(t *testing.T) {
 	now := time.Date(2030, 1, 1, 0, 0, 30, 0, time.UTC)
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
 	b := NewCountdownBoard()
-	if err := b.Init(json.RawMessage(`{"target":"2030-01-01T00:00:45Z","showSeconds":false}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"target":"2030-01-01T00:00:45Z","showSeconds":false}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
-	if frame := b.Render(types.RenderContext{Now: time.Now()}); frame.Duration != 15*time.Second {
+	if frame := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: time.Now()})); frame.Duration != 15*time.Second {
 		t.Fatalf("expiry would be delayed: %v", frame.Duration)
 	}
 	ds.data = now.Add(15 * time.Second)
@@ -312,13 +314,13 @@ func TestDateFitsLongerDatesAndUpdatesAtMidnight(t *testing.T) {
 	now := time.Date(2030, 9, 30, 23, 59, 59, 0, time.UTC)
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
 	b := NewDateBoard()
-	if err := b.Init(json.RawMessage(`{"format":"Mon Jan 2","timezone":"UTC","padding":2}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"format":"Mon Jan 2","timezone":"UTC","padding":2}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if font.MeasureString(b.cachedFace, now.Format(b.format)).Ceil() > b.cachedInner.Dx() {
 		t.Fatal("date font was sized for a shorter date")
 	}
-	if frame := b.Render(types.RenderContext{Now: time.Now()}); frame.Duration != time.Second {
+	if frame := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: time.Now()})); frame.Duration != time.Second {
 		t.Fatalf("midnight refresh delayed: %v", frame.Duration)
 	}
 }
@@ -343,10 +345,10 @@ func TestTimeBoardsKeepLongFormatsInsidePadding(t *testing.T) {
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
 	for _, b := range []types.DynamicBoard{NewDigitalClockBoard(), NewDateBoard(), NewClockDateBoard()} {
 		cfg := json.RawMessage(`{"format":"Monday, January 2, 2006","timeFormat":"15:04:05 MST","dateFormat":"Monday, January 2","padding":2,"timezone":"UTC"}`)
-		if err := b.Init(cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+		if err := b.Init(udbctx.Background(), cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 			t.Fatal(err)
 		}
-		assertPadding(t, b.Render(types.RenderContext{Now: time.Now()}).Img, 2, color.Black)
+		assertPadding(t, udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: time.Now()})).Img, 2, color.Black)
 	}
 }
 
@@ -354,7 +356,7 @@ func TestAllDayDateDoesNotShiftWithDisplayTimezone(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
 	ds := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{LastUpdated: now}}
 	b := NewUpcomingEventsBoard()
-	if err := b.Init(json.RawMessage(`{"timezone":"America/Toronto"}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"timezone":"America/Toronto"}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
 	event := datasources.CalendarEvent{AllDay: true, Start: time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC), End: time.Date(2030, 1, 3, 0, 0, 0, 0, time.UTC)}
@@ -367,7 +369,7 @@ func TestConfigurableFontsAndFullScreenClock(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 34, 10, 0, time.UTC)
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
 	b := NewDigitalClockBoard()
-	if err := b.Init(json.RawMessage(`{"format":"15:04","fontStyle":"outlined","fontScale":2,"fillScreen":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"format":"15:04","fontStyle":"outlined","fontScale":2,"fillScreen":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if b.cachedInner != image.Rect(0, 0, 64, 32) {
@@ -376,13 +378,13 @@ func TestConfigurableFontsAndFullScreenClock(t *testing.T) {
 	if got := b.cachedFace.Metrics().Height.Ceil(); got != 14 {
 		t.Fatalf("outlined font scale = %d pixels high, want 14", got)
 	}
-	first := b.Render(types.RenderContext{Now: time.Now()})
-	second := b.Render(types.RenderContext{Now: time.Now()})
+	first := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: time.Now()}))
+	second := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: time.Now()}))
 	if first.Duration != 500*time.Millisecond || !reflect.DeepEqual(first.Img, second.Img) {
 		t.Fatal("outlined clock is not stable while the colon is visible")
 	}
 	ds.data = now.Add(time.Second)
-	if reflect.DeepEqual(first.Img, b.Render(types.RenderContext{Now: time.Now()}).Img) {
+	if reflect.DeepEqual(first.Img, udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{Now: time.Now()})).Img) {
 		t.Fatal("blinking colon did not change the rendered clock")
 	}
 
@@ -396,7 +398,7 @@ func TestConfigurableFontsAndFullScreenClock(t *testing.T) {
 		t.Fatalf("dot-matrix N is not a 5x7 glyph: %v", mask.Bounds())
 	}
 	auto := NewDigitalClockBoard()
-	if err := auto.Init(json.RawMessage(`{"fontStyle":"dotMatrix","fillScreen":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := auto.Init(udbctx.Background(), json.RawMessage(`{"fontStyle":"dotMatrix","fillScreen":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if auto.cachedFace.Metrics().Height.Ceil() <= 7 {
@@ -436,25 +438,25 @@ func TestBoldFontsOnStackedAndEventBoards(t *testing.T) {
 	now := time.Date(2030, 1, 1, 12, 34, 10, 0, time.UTC)
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
 	stacked := NewClockDateBoard()
-	if err := stacked.Init(json.RawMessage(`{"fontStyle":"silkscreenBold","fontScale":1,"dateFontStyle":"pixelifySansBold","dateFontScale":1,"fillScreen":true}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
+	if err := stacked.Init(udbctx.Background(), json.RawMessage(`{"fontStyle":"silkscreenBold","fontScale":1,"dateFontStyle":"pixelifySansBold","dateFontScale":1,"fillScreen":true}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
 	if stacked.cachedCombinedHeight > stacked.cachedInner.Dy() {
 		t.Fatalf("stacked bold faces overflow the display: %d > %d", stacked.cachedCombinedHeight, stacked.cachedInner.Dy())
 	}
-	if stacked.Render(types.RenderContext{Now: time.Now()}).Img.Bounds().Dx() != 128 {
+	if udbRenderValue(stacked.Render(udbctx.Background(), types.RenderContext{Now: time.Now()})).Img.Bounds().Dx() != 128 {
 		t.Fatal("stacked bold faces did not render")
 	}
 
 	calendar := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{LastUpdated: now}}
 	events := NewUpcomingEventsBoard()
-	if err := events.Init(json.RawMessage(`{"fontStyle":"pixelifySansBold","fontScale":1,"fillScreen":true}`), calendar, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
+	if err := events.Init(udbctx.Background(), json.RawMessage(`{"fontStyle":"pixelifySansBold","fontScale":1,"fillScreen":true}`), calendar, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
-	if got := events.Render(types.RenderContext{Now: time.Now()}).Img.Bounds(); got != image.Rect(0, 0, 128, 64) {
+	if got := udbRenderValue(events.Render(udbctx.Background(), types.RenderContext{Now: time.Now()})).Img.Bounds(); got != image.Rect(0, 0, 128, 64) {
 		t.Fatalf("event board rendered bounds %v", got)
 	}
-	if err := NewDigitalClockBoard().Init(json.RawMessage(`{"fontStyle":"pixelifySansBold","fontScale":4,"fillScreen":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+	if err := NewDigitalClockBoard().Init(udbctx.Background(), json.RawMessage(`{"fontStyle":"pixelifySansBold","fontScale":4,"fillScreen":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
 		t.Fatal("accepted an explicit bold face scale that exceeds the display height")
 	}
 }
@@ -462,7 +464,7 @@ func TestBoldFontsOnStackedAndEventBoards(t *testing.T) {
 func TestStackedFontOverridesAndScaleValidation(t *testing.T) {
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: time.Date(2030, 1, 1, 12, 34, 10, 0, time.UTC)}
 	b := NewClockDateBoard()
-	if err := b.Init(json.RawMessage(`{"fontStyle":"outlined","fontScale":2,"dateFontStyle":"dotMatrix","dateFontScale":1,"padding":0}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"fontStyle":"outlined","fontScale":2,"dateFontStyle":"dotMatrix","dateFontScale":1,"padding":0}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := b.cachedTimeFace.(*outlinedFace); !ok {
@@ -471,10 +473,10 @@ func TestStackedFontOverridesAndScaleValidation(t *testing.T) {
 	if b.cachedTimeHeight != 14 || b.cachedDateHeight != 7 || b.cachedCombinedHeight > b.cachedInner.Dy() {
 		t.Fatalf("unexpected stacked font dimensions: time=%d date=%d total=%d", b.cachedTimeHeight, b.cachedDateHeight, b.cachedCombinedHeight)
 	}
-	if err := NewDigitalClockBoard().Init(json.RawMessage(`{"fontScale":5,"fillScreen":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+	if err := NewDigitalClockBoard().Init(udbctx.Background(), json.RawMessage(`{"fontScale":5,"fillScreen":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
 		t.Fatal("accepted a font scale that exceeds the display height")
 	}
-	if err := NewDateBoard().Init(json.RawMessage(`{"fontStyle":"not-a-font"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+	if err := NewDateBoard().Init(udbctx.Background(), json.RawMessage(`{"fontStyle":"not-a-font"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
 		t.Fatal("accepted an unknown font style")
 	}
 }
@@ -482,13 +484,13 @@ func TestStackedFontOverridesAndScaleValidation(t *testing.T) {
 func TestUpcomingEventsExplicitFontCapacity(t *testing.T) {
 	ds := &testDatasource{kind: datasources.CalendarEventsType, data: datasources.CalendarEventsData{LastUpdated: time.Now()}}
 	b := NewUpcomingEventsBoard()
-	if err := b.Init(json.RawMessage(`{"fontStyle":"dotMatrix","fontScale":3,"fillScreen":true}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"fontStyle":"dotMatrix","fontScale":3,"fillScreen":true}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
 	if (b.inner.Dy()+1)/(b.face.Metrics().Height.Ceil()+1) < 2 {
 		t.Fatal("event font leaves no room for an event and title")
 	}
-	if err := NewUpcomingEventsBoard().Init(json.RawMessage(`{"fontStyle":"dotMatrix","fontScale":5,"fillScreen":true}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err == nil {
+	if err := NewUpcomingEventsBoard().Init(udbctx.Background(), json.RawMessage(`{"fontStyle":"dotMatrix","fontScale":5,"fillScreen":true}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err == nil {
 		t.Fatal("accepted event font without capacity for an event and title")
 	}
 }
@@ -496,7 +498,7 @@ func TestUpcomingEventsExplicitFontCapacity(t *testing.T) {
 func TestCountdownFontOverrides(t *testing.T) {
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}
 	b := NewCountdownBoard()
-	if err := b.Init(json.RawMessage(`{"target":"2030-01-06T00:00:00Z","label":"Birthday","fontStyle":"outlined","fontScale":2,"labelFontStyle":"dotMatrix","labelFontScale":1,"padding":0}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(`{"target":"2030-01-06T00:00:00Z","label":"Birthday","fontStyle":"outlined","fontScale":2,"labelFontStyle":"dotMatrix","labelFontScale":1,"padding":0}`), ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := b.cachedCountdownFace.(*outlinedFace); !ok {
@@ -513,28 +515,28 @@ func TestCountdownAutomaticRows(t *testing.T) {
 	dims := types.BoardDimensions{Width: 64, Height: 32}
 	cfg := `{"fillScreen":true,"target":"2027-05-22","label":"Wedding","colour":"#32a852","labelColour":"#0000FF","expiredText":"TODAY"}`
 	b := NewCountdownBoard()
-	if err := b.Init(json.RawMessage(cfg), ds, dims); err != nil {
+	if err := b.Init(udbctx.Background(), json.RawMessage(cfg), ds, dims); err != nil {
 		t.Fatal(err)
 	}
 	if !b.cachedSplit || b.cachedCountdownHeight <= 7 || b.cachedCombinedHeight > 32 {
 		t.Fatalf("split=%v height=%d total=%d", b.cachedSplit, b.cachedCountdownHeight, b.cachedCombinedHeight)
 	}
-	b.Render(types.RenderContext{})
+	udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{}))
 	single := NewCountdownBoard()
 	cfg = strings.TrimSuffix(cfg, "}") + `,"countdownLayout":"singleLine"}`
-	if err := single.Init(json.RawMessage(cfg), ds, dims); err != nil {
+	if err := single.Init(udbctx.Background(), json.RawMessage(cfg), ds, dims); err != nil {
 		t.Fatal(err)
 	}
 	if single.cachedSplit {
 		t.Fatal("singleLine split the countdown")
 	}
 	ds.data = b.target.Add(-time.Hour)
-	b.Render(types.RenderContext{})
+	udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{}))
 	if b.cachedSplit || b.cachedHasDays {
 		t.Fatal("layout did not update on the final day")
 	}
 	ds.data = b.target
-	b.Render(types.RenderContext{})
+	udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{}))
 }
 
 func TestCountdownLabelPosition(t *testing.T) {
@@ -548,10 +550,10 @@ func TestCountdownLabelPosition(t *testing.T) {
 		{`{"target":"2027-05-22","label":"Wedding","fillScreen":true,"colour":"#00ff00","labelColour":"#0000ff","labelPosition":"bottom"}`, false},
 	} {
 		b := NewCountdownBoard()
-		if err := b.Init(json.RawMessage(tc.config), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+		if err := b.Init(udbctx.Background(), json.RawMessage(tc.config), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 			t.Fatal(err)
 		}
-		img := b.Render(types.RenderContext{}).Img
+		img := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{})).Img
 		greenY, blueY := 32, 32
 		for y := 0; y < 32; y++ {
 			for x := 0; x < 64; x++ {
@@ -568,7 +570,7 @@ func TestCountdownLabelPosition(t *testing.T) {
 			t.Fatalf("top=%v green y=%d blue y=%d", tc.top, greenY, blueY)
 		}
 	}
-	if err := NewCountdownBoard().Init(json.RawMessage(`{"target":"2027-05-22","labelPosition":"middle"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+	if err := NewCountdownBoard().Init(udbctx.Background(), json.RawMessage(`{"target":"2027-05-22","labelPosition":"middle"}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
 		t.Fatal("accepted invalid labelPosition")
 	}
 }
@@ -587,7 +589,7 @@ func TestCountdownIcons(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := NewCountdownBoard()
 			cfg := `{"target":"2027-05-22","label":"Wedding","fillScreen":true` + tc.extra + `}`
-			if err := b.Init(json.RawMessage(cfg), ds, dims); err != nil {
+			if err := b.Init(udbctx.Background(), json.RawMessage(cfg), ds, dims); err != nil {
 				t.Fatal(err)
 			}
 			if (b.cachedInner.Min.X > 0) != tc.left {
@@ -596,7 +598,7 @@ func TestCountdownIcons(t *testing.T) {
 			if !tc.left && b.cachedLabelRect.Min.X <= b.cachedInner.Min.X {
 				t.Fatal("title icon did not reserve space")
 			}
-			img := b.Render(types.RenderContext{}).Img
+			img := udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{})).Img
 			found := false
 			for y := 0; y < 32; y++ {
 				for x := 0; x < 8; x++ {
@@ -610,7 +612,7 @@ func TestCountdownIcons(t *testing.T) {
 				t.Fatal("icon was not rendered")
 			}
 			ds.data = b.target.Add(-time.Hour)
-			b.Render(types.RenderContext{})
+			udbRenderValue(b.Render(udbctx.Background(), types.RenderContext{}))
 			ds.data = now
 		})
 	}
@@ -620,15 +622,20 @@ func TestCountdownIcons(t *testing.T) {
 		`{"target":"2027-05-22","icon":"♥","iconPlacement":"title"}`,
 		`{"target":"2027-05-22","iconPlacement":"right"}`,
 	} {
-		if err := NewCountdownBoard().Init(json.RawMessage(cfg), ds, dims); err == nil {
+		if err := NewCountdownBoard().Init(udbctx.Background(), json.RawMessage(cfg), ds, dims); err == nil {
 			t.Errorf("accepted %s", cfg)
 		}
 	}
 	plain := NewCountdownBoard()
-	if err := plain.Init(json.RawMessage(`{"target":"2027-05-22","label":"Wedding","fillScreen":true}`), ds, dims); err != nil {
+	if err := plain.Init(udbctx.Background(), json.RawMessage(`{"target":"2027-05-22","label":"Wedding","fillScreen":true}`), ds, dims); err != nil {
 		t.Fatal(err)
 	}
 	if plain.icon != nil || plain.cachedInner.Min.X != 0 || plain.cachedLabelRect != plain.cachedInner {
 		t.Fatal("no-icon layout reserves space")
 	}
 }
+
+func (d *testDatasource) Ready() <-chan struct{} { return testReady }
+func (d *testDatasource) Stop() error            { return nil }
+
+var testReady = func() <-chan struct{} { ch := make(chan struct{}); close(ch); return ch }()

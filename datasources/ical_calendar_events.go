@@ -70,7 +70,7 @@ func (d *ICalCalendarEventsDatasource) GetType() string {
 }
 
 // Init parses configuration, validates the source URL/path, and sets up polling parameters.
-func (d *ICalCalendarEventsDatasource) Init(cfg json.RawMessage) error {
+func (d *ICalCalendarEventsDatasource) Init(_ context.Context, cfg json.RawMessage) error {
 	var parsed struct {
 		URL      string `json:"url"`
 		Path     string `json:"path"`

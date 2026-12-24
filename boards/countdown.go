@@ -1,5 +1,7 @@
 package boards
 
+import udbctx "context"
+
 import (
 	"encoding/json"
 	"fmt"
@@ -104,15 +106,12 @@ func (b *CountdownBoard) GetSupportedDimensions() []types.BoardDimensions {
 	return []types.BoardDimensions{}
 }
 
-// GetType returns the board type (dynamic animation frame generation).
-func (b *CountdownBoard) GetType() types.BoardType { return types.BoardTypeDynamic }
-
 // GetDatasourceType returns the expected datasource type (CurrentTimeType).
 func (b *CountdownBoard) GetDatasourceType() string { return datasources.CurrentTimeType }
 
 // Init parses configuration, validates target date/time, binds the datasource,
 // and precomputes typography for the countdown timer and optional multi-line wrapped label.
-func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, dimensions types.BoardDimensions) error {
+func (b *CountdownBoard) Init(_ udbctx.Context, cfg json.RawMessage, datasource types.Datasource, dimensions types.BoardDimensions) error {
 	if datasource == nil || datasource.GetType() != datasources.CurrentTimeType {
 		return fmt.Errorf("countdown: expected a current-time datasource, got %T", datasource)
 	}
@@ -302,7 +301,7 @@ func (b *CountdownBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 
 // Render produces an animation frame displaying the current countdown value and optional label.
 // Duration is 500ms when seconds are shown, or 1s otherwise.
-func (b *CountdownBoard) Render(types.RenderContext) types.AnimationFrame {
+func (b *CountdownBoard) Render(udbctx.Context, types.RenderContext) (types.AnimationFrame, error) {
 	now := b.datasource.GetData().(time.Time)
 	if b.location != nil {
 		now = now.In(b.location)
@@ -379,7 +378,7 @@ func (b *CountdownBoard) Render(types.RenderContext) types.AnimationFrame {
 		if remaining := b.target.Sub(now); remaining > 0 {
 			delay = min(delay, max(time.Millisecond, remaining))
 		}
-		return types.AnimationFrame{Img: img, Duration: delay}
+		return types.AnimationFrame{Img: img, Duration: delay}, nil
 	}
 	remaining := b.target.Sub(now)
 	delay := time.Minute
@@ -390,7 +389,7 @@ func (b *CountdownBoard) Render(types.RenderContext) types.AnimationFrame {
 			delay = time.Millisecond
 		}
 	}
-	return types.AnimationFrame{Img: img, Duration: delay}
+	return types.AnimationFrame{Img: img, Duration: delay}, nil
 }
 
 func (b *CountdownBoard) buildCache(dimensions types.BoardDimensions) error {

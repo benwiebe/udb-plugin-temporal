@@ -2,6 +2,8 @@
 // all boards and datasources can be instantiated and rendered using example configuration files.
 package udb_plugin_temporal
 
+import udbctx "context"
+
 import (
 	"context"
 	"encoding/json"
@@ -47,7 +49,7 @@ func TestExampleConfigurationInitializesAndRendersAllBoards(t *testing.T) {
 			t.Fatalf("missing datasource %s", entry.DatasourceID)
 		}
 		ds := factory()
-		if err := ds.Init(entry.Config); err != nil {
+		if err := ds.Init(context.Background(), entry.Config); err != nil {
 			t.Fatal(err)
 		}
 		if err := ds.Start(ctx); err != nil {
@@ -61,10 +63,10 @@ func TestExampleConfigurationInitializesAndRendersAllBoards(t *testing.T) {
 			t.Fatalf("missing board %s", entry.BoardID)
 		}
 		b := factory()
-		if err := b.Init(entry.Config, datasources[entry.Datasource], types.BoardDimensions{Width: config.Display.Width, Height: config.Display.Height}); err != nil {
+		if err := b.Init(udbctx.Background(), entry.Config, datasources[entry.Datasource], types.BoardDimensions{Width: config.Display.Width, Height: config.Display.Height}); err != nil {
 			t.Fatalf("%s: %v", entry.BoardID, err)
 		}
-		frame := b.(types.DynamicBoard).Render(types.RenderContext{Now: time.Now()})
+		frame := udbRenderValue(b.(types.DynamicBoard).Render(udbctx.Background(), types.RenderContext{Now: time.Now()}))
 		if frame.Img == nil || frame.Duration <= 0 || frame.Img.Bounds().Dx() != config.Display.Width || frame.Img.Bounds().Dy() != config.Display.Height {
 			t.Fatalf("invalid %s frame", entry.BoardID)
 		}

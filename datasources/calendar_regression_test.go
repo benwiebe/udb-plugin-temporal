@@ -39,7 +39,7 @@ func localCalendar(t *testing.T, events string, now time.Time, config map[string
 	config["path"] = path
 	cfg, _ := json.Marshal(config)
 	ds := NewICalCalendarEventsDatasource()
-	if err := ds.Init(cfg); err != nil {
+	if err := ds.Init(context.Background(), cfg); err != nil {
 		t.Fatal(err)
 	}
 	ds.now = func() time.Time { return now }
@@ -152,7 +152,7 @@ func TestHTTPValidatorsCommitOnlyAfterSuccessfulParse(t *testing.T) {
 	valid := "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"
 	body, etag := valid, "good"
 	ds := NewICalCalendarEventsDatasource()
-	if err := ds.Init(json.RawMessage(`{"url":"https://calendar.example/feed.ics"}`)); err != nil {
+	if err := ds.Init(context.Background(), json.RawMessage(`{"url":"https://calendar.example/feed.ics"}`)); err != nil {
 		t.Fatal(err)
 	}
 	ds.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -263,7 +263,7 @@ func TestCalDAVRequestsExpansionAndBasicAuth(t *testing.T) {
 	defer server.Close()
 	ds := NewCalDAVCalendarEventsDatasource()
 	cfg, _ := json.Marshal(map[string]any{"endpoint": server.URL, "calendarPath": "/personal/", "username": "alice", "password": "secret", "lookAheadDays": 3})
-	if err := ds.Init(cfg); err != nil {
+	if err := ds.Init(context.Background(), cfg); err != nil {
 		t.Fatal(err)
 	}
 	ds.now = func() time.Time { return time.Date(2030, 1, 1, 8, 0, 0, 0, time.UTC) }
@@ -271,6 +271,11 @@ func TestCalDAVRequestsExpansionAndBasicAuth(t *testing.T) {
 	defer cancel()
 	if err := ds.Start(ctx); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-ds.Ready():
+	case <-time.After(time.Second):
+		t.Fatal("calendar did not become ready")
 	}
 	var query struct {
 		Prop struct {
@@ -324,13 +329,18 @@ func TestCalDAVDoesNotFallbackFromMissingCalendarName(t *testing.T) {
 	defer server.Close()
 	ds := NewCalDAVCalendarEventsDatasource()
 	cfg, _ := json.Marshal(map[string]any{"endpoint": server.URL, "calendarName": "Missing"})
-	if err := ds.Init(cfg); err != nil {
+	if err := ds.Init(context.Background(), cfg); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err := ds.Start(ctx); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-ds.DataChanged():
+	case <-time.After(time.Second):
+		t.Fatal("calendar did not report failure")
 	}
 	if ds.calendarPath != "" || !strings.Contains(ds.GetData().(CalendarEventsData).LastError, "Missing") {
 		t.Fatal("silently selected a different calendar")

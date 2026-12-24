@@ -3,6 +3,8 @@
 // and upcoming calendar events on dot-matrix and pixel-based displays.
 package boards
 
+import udbctx "context"
+
 import (
 	"encoding/json"
 	"fmt"
@@ -72,15 +74,12 @@ func (b *DigitalClockBoard) GetSupportedDimensions() []types.BoardDimensions {
 	return []types.BoardDimensions{}
 }
 
-// GetType returns the board type (dynamic animation frame generation).
-func (b *DigitalClockBoard) GetType() types.BoardType { return types.BoardTypeDynamic }
-
 // GetDatasourceType returns the expected datasource type (CurrentTimeType).
 func (b *DigitalClockBoard) GetDatasourceType() string { return datasources.CurrentTimeType }
 
 // Init parses the board configuration, validates dimensions, binds the datasource,
 // and precomputes font caching and drawing metrics.
-func (b *DigitalClockBoard) Init(cfg json.RawMessage, datasource types.Datasource, dimensions types.BoardDimensions) error {
+func (b *DigitalClockBoard) Init(_ udbctx.Context, cfg json.RawMessage, datasource types.Datasource, dimensions types.BoardDimensions) error {
 	if datasource == nil || datasource.GetType() != datasources.CurrentTimeType {
 		return fmt.Errorf("digital-clock: expected a current-time datasource, got %T", datasource)
 	}
@@ -177,7 +176,7 @@ func (b *DigitalClockBoard) Init(cfg json.RawMessage, datasource types.Datasourc
 // Render generates a single animation frame containing the rendered clock digits.
 // The frame duration is set to 500ms when blinking colons or second counters are active,
 // or 1s otherwise.
-func (b *DigitalClockBoard) Render(types.RenderContext) types.AnimationFrame {
+func (b *DigitalClockBoard) Render(udbctx.Context, types.RenderContext) (types.AnimationFrame, error) {
 	t := b.datasource.GetData().(time.Time)
 	if b.location != nil {
 		t = t.In(b.location)
@@ -210,7 +209,7 @@ func (b *DigitalClockBoard) Render(types.RenderContext) types.AnimationFrame {
 	if b.blinkColon || strings.Contains(b.format, "05") {
 		dur = 500 * time.Millisecond
 	}
-	return types.AnimationFrame{Img: img, Duration: dur}
+	return types.AnimationFrame{Img: img, Duration: dur}, nil
 }
 
 // buildCache computes and stores the font face, baseline origin, and colour source for the

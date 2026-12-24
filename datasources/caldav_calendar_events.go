@@ -61,7 +61,7 @@ func (d *CalDAVCalendarEventsDatasource) GetType() string {
 }
 
 // Init parses configuration, validates endpoint URLs and credentials, and prepares polling parameters.
-func (d *CalDAVCalendarEventsDatasource) Init(cfg json.RawMessage) error {
+func (d *CalDAVCalendarEventsDatasource) Init(_ context.Context, cfg json.RawMessage) error {
 	var parsed struct {
 		Endpoint     string `json:"endpoint"`
 		CalendarPath string `json:"calendarPath"`

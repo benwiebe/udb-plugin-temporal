@@ -15,6 +15,8 @@ const CurrentTimeType = "benwiebe/udb-plugin-temporal/current-time"
 // and countdown boards.
 type CurrentTimeDatasource struct{}
 
+var currentTimeReady = func() <-chan struct{} { ch := make(chan struct{}); close(ch); return ch }()
+
 // GetId returns the unique datasource identifier ("benwiebe/udb-plugin-temporal/current-time").
 func (c *CurrentTimeDatasource) GetId() string {
 	return CurrentTimeType
@@ -31,7 +33,7 @@ func (c *CurrentTimeDatasource) GetType() string {
 }
 
 // Init initializes the datasource. CurrentTimeDatasource requires no configuration.
-func (c *CurrentTimeDatasource) Init(_ json.RawMessage) error {
+func (c *CurrentTimeDatasource) Init(_ context.Context, _ json.RawMessage) error {
 	return nil
 }
 
@@ -45,3 +47,6 @@ func (c *CurrentTimeDatasource) Start(_ context.Context) error { return nil }
 
 // DataChanged returns nil because GetData computes fresh timestamps synchronously on every render.
 func (c *CurrentTimeDatasource) DataChanged() <-chan struct{} { return nil }
+
+func (c *CurrentTimeDatasource) Ready() <-chan struct{} { return currentTimeReady }
+func (c *CurrentTimeDatasource) Stop() error            { return nil }

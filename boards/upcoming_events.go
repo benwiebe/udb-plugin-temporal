@@ -1,5 +1,7 @@
 package boards
 
+import udbctx "context"
+
 import (
 	"encoding/json"
 	"fmt"
@@ -67,15 +69,12 @@ func (b *UpcomingEventsBoard) GetName() string { return "Upcoming Events" }
 // GetSupportedDimensions returns supported dimensions (empty slice allows dynamic sizing).
 func (b *UpcomingEventsBoard) GetSupportedDimensions() []types.BoardDimensions { return nil }
 
-// GetType returns the board type (dynamic animation frame generation).
-func (b *UpcomingEventsBoard) GetType() types.BoardType { return types.BoardTypeDynamic }
-
 // GetDatasourceType returns the expected datasource type (CalendarEventsType).
 func (b *UpcomingEventsBoard) GetDatasourceType() string { return datasources.CalendarEventsType }
 
 // Init parses configuration, validates display dimensions, binds the calendar datasource,
 // and resolves font sizing for event titles and timestamps.
-func (b *UpcomingEventsBoard) Init(cfg json.RawMessage, ds types.Datasource, dims types.BoardDimensions) error {
+func (b *UpcomingEventsBoard) Init(_ udbctx.Context, cfg json.RawMessage, ds types.Datasource, dims types.BoardDimensions) error {
 	if ds == nil || ds.GetType() != datasources.CalendarEventsType {
 		return fmt.Errorf("upcoming-events: expected a calendar-events datasource")
 	}
@@ -314,7 +313,7 @@ func (b *UpcomingEventsBoard) eventWhen(event datasources.CalendarEvent, now tim
 
 // Render draws the current slice of active/upcoming events into an animation frame.
 // Frames refresh every second, or faster while text is scrolling.
-func (b *UpcomingEventsBoard) Render(ctx types.RenderContext) types.AnimationFrame {
+func (b *UpcomingEventsBoard) Render(_ udbctx.Context, ctx types.RenderContext) (types.AnimationFrame, error) {
 	img := image.NewRGBA(image.Rect(0, 0, b.dimensions.Width, b.dimensions.Height))
 	draw.Draw(img, img.Bounds(), image.NewUniform(b.backgroundColour), image.Point{}, draw.Src)
 	// Clip to the content rectangle, including on unusually small panels.
@@ -359,5 +358,5 @@ func (b *UpcomingEventsBoard) Render(ctx types.RenderContext) types.AnimationFra
 		drawTextLine(content, b.face, image.NewUniform(line.colour), text, x, y)
 		y += metrics.Height.Ceil() + 1
 	}
-	return types.AnimationFrame{Img: img, Duration: duration}
+	return types.AnimationFrame{Img: img, Duration: duration}, nil
 }

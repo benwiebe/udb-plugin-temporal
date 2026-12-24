@@ -57,6 +57,10 @@ type calendarEventsPollingDatasource struct {
 	schedulingEvents []CalendarEvent
 	schedulingUntil  time.Time
 	changed          chan struct{}
+	ready            chan struct{}
+	readyOnce        sync.Once
+	cancel           context.CancelFunc
+	done             chan struct{}
 	refreshInterval  time.Duration
 	lookBack         time.Duration
 	lookAhead        time.Duration
@@ -71,6 +75,7 @@ type calendarEventsPollingDatasource struct {
 func newCalendarEventsPollingDatasource() calendarEventsPollingDatasource {
 	return calendarEventsPollingDatasource{
 		changed:         make(chan struct{}, 1),
+		ready:           make(chan struct{}),
 		refreshInterval: 5 * time.Minute,
 		lookBack:        24 * time.Hour,
 		lookAhead:       30 * 24 * time.Hour,
@@ -144,22 +149,35 @@ func (d *calendarEventsPollingDatasource) Start(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	// A temporary outage must not prevent UDB from wiring this datasource.
-	sleeping, _ := d.mode.Snapshot()
-	_ = d.refresh(ctx)
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
+	ctx, d.cancel = context.WithCancel(ctx)
+	d.done = make(chan struct{})
 	go func() {
+		defer close(d.done)
+		sleeping, _ := d.mode.Snapshot()
+		delay := d.refreshInterval
+		maxDelay := max(d.refreshInterval, 30*time.Minute)
+		failures := 0
 		for {
-			_, ok := d.mode.Wait(ctx, d.refreshInterval, sleeping)
+			if err := d.refresh(ctx); err != nil {
+				failures++
+				if failures > 1 {
+					if delay > maxDelay/2 {
+						delay = maxDelay
+					} else {
+						delay *= 2
+					}
+				}
+			} else {
+				failures = 0
+				delay = d.refreshInterval
+			}
+			_, ok := d.mode.Wait(ctx, delay, sleeping)
 			if !ok {
 				return
 			}
 			sleeping, _ = d.mode.Snapshot()
-			_ = d.refresh(ctx)
 		}
+
 	}()
 
 	return nil
@@ -215,6 +233,7 @@ func (d *calendarEventsPollingDatasource) refresh(ctx context.Context) error {
 	d.schedulingEvents = events
 	d.schedulingUntil = freshUntil
 	d.mu.Unlock()
+	d.readyOnce.Do(func() { close(d.ready) })
 
 	if changed {
 		d.signalChanged()
@@ -464,4 +483,13 @@ func calendarRecurrenceSet(event ical.Event, start time.Time, location *time.Loc
 		}
 	}
 	return set, nil
+}
+
+func (d *calendarEventsPollingDatasource) Ready() <-chan struct{} { return d.ready }
+func (d *calendarEventsPollingDatasource) Stop() error {
+	if d.cancel != nil {
+		d.cancel()
+		<-d.done
+	}
+	return nil
 }

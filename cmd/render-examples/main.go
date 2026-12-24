@@ -3,6 +3,8 @@
 // interpolation to preserve individual LED pixel clarity.
 package main
 
+import udbctx "context"
+
 import (
 	"context"
 	"encoding/json"
@@ -25,13 +27,13 @@ type snapshotDatasource struct {
 	kind string
 }
 
-func (d snapshotDatasource) GetId() string                { return "snapshot" }
-func (d snapshotDatasource) GetName() string              { return "Snapshot" }
-func (d snapshotDatasource) GetType() string              { return d.kind }
-func (d snapshotDatasource) Init(json.RawMessage) error   { return nil }
-func (d snapshotDatasource) GetData() any                 { return d.data }
-func (d snapshotDatasource) Start(context.Context) error  { return nil }
-func (d snapshotDatasource) DataChanged() <-chan struct{} { return nil }
+func (d snapshotDatasource) GetId() string                               { return "snapshot" }
+func (d snapshotDatasource) GetName() string                             { return "Snapshot" }
+func (d snapshotDatasource) GetType() string                             { return d.kind }
+func (d snapshotDatasource) Init(context.Context, json.RawMessage) error { return nil }
+func (d snapshotDatasource) GetData() any                                { return d.data }
+func (d snapshotDatasource) Start(context.Context) error                 { return nil }
+func (d snapshotDatasource) DataChanged() <-chan struct{}                { return nil }
 
 func main() {
 	if err := render(); err != nil {
@@ -71,10 +73,10 @@ func render() error {
 		{"upcoming-events-list", boards.NewUpcomingEventsBoard(), `{"timezone":"UTC","padding":2,"maxEvents":3,"showLocation":true}`, calendar, types.BoardDimensions{Width: 128, Height: 64}},
 	}
 	for _, example := range cases {
-		if err := example.board.Init(json.RawMessage(example.config), example.ds, example.dims); err != nil {
+		if err := example.board.Init(udbctx.Background(), json.RawMessage(example.config), example.ds, example.dims); err != nil {
 			return fmt.Errorf("%s: %w", example.name, err)
 		}
-		img := example.board.Render(types.RenderContext{Now: now}).Img
+		img := udbRenderValue(example.board.Render(udbctx.Background(), types.RenderContext{Now: now})).Img
 		scale := 8
 		if example.dims.Width > 64 {
 			scale = 4
@@ -98,3 +100,8 @@ func render() error {
 	}
 	return nil
 }
+
+func (d snapshotDatasource) Ready() <-chan struct{} { return testReady }
+func (d snapshotDatasource) Stop() error            { return nil }
+
+var testReady = func() <-chan struct{} { ch := make(chan struct{}); close(ch); return ch }()

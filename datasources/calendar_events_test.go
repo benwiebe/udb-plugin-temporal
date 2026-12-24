@@ -24,7 +24,7 @@ func TestICalCalendarEventsDatasource_ParsesTimedAndAllDayEvents(t *testing.T) {
 
 	ds := NewICalCalendarEventsDatasource()
 	cfg, _ := json.Marshal(map[string]any{"path": path})
-	if err := ds.Init(cfg); err != nil {
+	if err := ds.Init(context.Background(), cfg); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
@@ -68,7 +68,7 @@ func TestICalCalendarEventsDatasource_RefreshFiltersAndSignals(t *testing.T) {
 		"refreshSeconds": 60,
 		"maxEvents":      5,
 	})
-	if err := ds.Init(cfg); err != nil {
+	if err := ds.Init(context.Background(), cfg); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 	if err := ds.refresh(context.Background()); err != nil {
@@ -111,7 +111,7 @@ func TestICalCalendarEventsDatasource_ExpandsRecurringEventsInWindow(t *testing.
 		"lookAheadDays": 3,
 		"maxEvents":     10,
 	})
-	if err := ds.Init(cfg); err != nil {
+	if err := ds.Init(context.Background(), cfg); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 	if err := ds.refresh(context.Background()); err != nil {
@@ -142,7 +142,7 @@ func TestICalCalendarEventsDatasource_LocalSourceSkipsUnchangedFiles(t *testing.
 
 	ds := NewICalCalendarEventsDatasource()
 	cfg, _ := json.Marshal(map[string]any{"path": path})
-	if err := ds.Init(cfg); err != nil {
+	if err := ds.Init(context.Background(), cfg); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
@@ -169,7 +169,7 @@ func TestICalCalendarEventsDatasource_RespectsMaxBytesForHTTP(t *testing.T) {
 		"url":      server.URL,
 		"maxBytes": 64,
 	})
-	if err := ds.Init(cfg); err != nil {
+	if err := ds.Init(context.Background(), cfg); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
 
@@ -192,11 +192,11 @@ func TestNormalizeCalendarURL(t *testing.T) {
 
 func TestCalDAVCalendarEventsDatasource_InitValidation(t *testing.T) {
 	ds := NewCalDAVCalendarEventsDatasource()
-	if err := ds.Init(json.RawMessage(`{"endpoint":"https://example.com/caldav"}`)); err == nil {
+	if err := ds.Init(context.Background(), json.RawMessage(`{"endpoint":"https://example.com/caldav"}`)); err == nil {
 		t.Fatal("expected missing calendar selector to fail init")
 	}
 
-	if err := ds.Init(json.RawMessage(`{"endpoint":"https://example.com/caldav","calendarName":"Personal","lookBackDays":-1}`)); err == nil {
+	if err := ds.Init(context.Background(), json.RawMessage(`{"endpoint":"https://example.com/caldav","calendarName":"Personal","lookBackDays":-1}`)); err == nil {
 		t.Fatal("expected negative lookBackDays to fail init")
 	}
 }

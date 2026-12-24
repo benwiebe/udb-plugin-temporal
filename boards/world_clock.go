@@ -1,5 +1,7 @@
 package boards
 
+import udbctx "context"
+
 import (
 	"encoding/json"
 	"fmt"
@@ -48,11 +50,10 @@ func NewWorldClockBoard() *WorldClockBoard                                 { ret
 func (b *WorldClockBoard) GetId() string                                   { return "world-clock" }
 func (b *WorldClockBoard) GetName() string                                 { return "World Clock" }
 func (b *WorldClockBoard) GetSupportedDimensions() []types.BoardDimensions { return nil }
-func (b *WorldClockBoard) GetType() types.BoardType                        { return types.BoardTypeDynamic }
 func (b *WorldClockBoard) GetDatasourceType() string                       { return datasources.CurrentTimeType }
 
 // Init parses the locations and prepares the row layout.
-func (b *WorldClockBoard) Init(cfg json.RawMessage, ds types.Datasource, dims types.BoardDimensions) error {
+func (b *WorldClockBoard) Init(_ udbctx.Context, cfg json.RawMessage, ds types.Datasource, dims types.BoardDimensions) error {
 	if ds == nil || ds.GetType() != datasources.CurrentTimeType {
 		return fmt.Errorf("world-clock: expected a current-time datasource")
 	}
@@ -226,7 +227,7 @@ func worldClockLocation(name string) (*time.Location, error) {
 }
 
 // Render draws aligned rows and scrolls overflowing rows from top to bottom.
-func (b *WorldClockBoard) Render(ctx types.RenderContext) types.AnimationFrame {
+func (b *WorldClockBoard) Render(_ udbctx.Context, ctx types.RenderContext) (types.AnimationFrame, error) {
 	now := b.datasource.GetData().(time.Time)
 	img := image.NewRGBA(image.Rect(0, 0, b.dimensions.Width, b.dimensions.Height))
 	draw.Draw(img, img.Bounds(), image.NewUniform(b.backgroundColour), image.Point{}, draw.Src)
@@ -266,5 +267,5 @@ func (b *WorldClockBoard) Render(ctx types.RenderContext) types.AnimationFrame {
 			draw.Draw(content, line, image.NewUniform(b.separatorColour), image.Point{}, draw.Src)
 		}
 	}
-	return types.AnimationFrame{Img: img, Duration: duration}
+	return types.AnimationFrame{Img: img, Duration: duration}, nil
 }

@@ -1,5 +1,7 @@
 package boards
 
+import udbctx "context"
+
 import (
 	"encoding/json"
 	"image"
@@ -18,7 +20,7 @@ func TestWorldClockTimezonesAndDST(t *testing.T) {
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
 	board := NewWorldClockBoard()
 	cfg := json.RawMessage(`{"timezones":["America/New_York", {"timezone":"Europe/London","label":"London office"}, {"offset":"+05:30","label":"India"}, "UTC-03:30", "Pacific/Auckland"]}`)
-	if err := board.Init(cfg, ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
+	if err := board.Init(udbctx.Background(), cfg, ds, types.BoardDimensions{Width: 128, Height: 64}); err != nil {
 		t.Fatal(err)
 	}
 	wantLabels := []string{"New York", "London office", "India", "UTC-03:30", "Auckland"}
@@ -35,9 +37,9 @@ func TestWorldClockTimezonesAndDST(t *testing.T) {
 	if got := summer.In(board.zones[2].location).Format("15:04"); got != "05:15" {
 		t.Fatalf("fixed offset changed: %s", got)
 	}
-	first := board.Render(types.RenderContext{}).Img
+	first := udbRenderValue(board.Render(udbctx.Background(), types.RenderContext{})).Img
 	ds.data = now.Add(time.Minute)
-	if reflect.DeepEqual(first, board.Render(types.RenderContext{}).Img) {
+	if reflect.DeepEqual(first, udbRenderValue(board.Render(udbctx.Background(), types.RenderContext{})).Img) {
 		t.Fatal("render did not update after the time changed")
 	}
 }
@@ -47,14 +49,14 @@ func TestWorldClockScrollAndClipping(t *testing.T) {
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
 	board := NewWorldClockBoard()
 	cfg := json.RawMessage(`{"timezones":["America/New_York","Europe/London","Asia/Tokyo","Australia/Sydney","Pacific/Auckland","UTC+05:30"],"padding":2,"fontStyle":"condensed","fontScale":1,"scrollSpeed":10}`)
-	if err := board.Init(cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := board.Init(udbctx.Background(), cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
 	if overflow := len(board.zones)*board.rowHeight - 2 - board.inner.Dy(); overflow <= 0 {
 		t.Fatal("test must overflow")
 	}
 	render := func(elapsed time.Duration) types.AnimationFrame {
-		return board.Render(types.RenderContext{Now: now, Elapsed: elapsed})
+		return udbRenderValue(board.Render(udbctx.Background(), types.RenderContext{Now: now, Elapsed: elapsed}))
 	}
 	start := render(0)
 	if start.Duration != 100*time.Millisecond {
@@ -90,11 +92,11 @@ func TestWorldClockFittingRowsAndLongLabels(t *testing.T) {
 	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
 	board := NewWorldClockBoard()
 	cfg := json.RawMessage(`{"timezones":[{"timezone":"UTC","label":"A very long location name"}],"fontStyle":"condensed","fontScale":1,"padding":2}`)
-	if err := board.Init(cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := board.Init(udbctx.Background(), cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
-	frame := board.Render(types.RenderContext{Elapsed: 5 * time.Second})
-	if frame.Duration != time.Second || !reflect.DeepEqual(frame.Img, board.Render(types.RenderContext{}).Img) {
+	frame := udbRenderValue(board.Render(udbctx.Background(), types.RenderContext{Elapsed: 5 * time.Second}))
+	if frame.Duration != time.Second || !reflect.DeepEqual(frame.Img, udbRenderValue(board.Render(udbctx.Background(), types.RenderContext{})).Img) {
 		t.Fatal("fitting rows should not scroll")
 	}
 	timeWidth := font.MeasureString(board.face, "12:34").Ceil()
@@ -120,26 +122,26 @@ func TestWorldClockRendersLocalTimesAndBlinking(t *testing.T) {
 		t.Helper()
 		cfg, _ := json.Marshal(map[string]any{"timezones": []any{map[string]string{"timezone": zone, "label": "Office"}}, "fontStyle": "condensed", "fontScale": 1})
 		board := NewWorldClockBoard()
-		if err := board.Init(cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+		if err := board.Init(udbctx.Background(), cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 			t.Fatal(err)
 		}
 		return board
 	}
 	city, fixed := makeBoard("America/New_York"), makeBoard("UTC-05:00")
-	if !reflect.DeepEqual(city.Render(types.RenderContext{}).Img, fixed.Render(types.RenderContext{}).Img) {
+	if !reflect.DeepEqual(udbRenderValue(city.Render(udbctx.Background(), types.RenderContext{})).Img, udbRenderValue(fixed.Render(udbctx.Background(), types.RenderContext{})).Img) {
 		t.Fatal("winter city time differs from the equivalent fixed offset")
 	}
 	ds.data = time.Date(2026, 7, 15, 12, 34, 0, 0, time.UTC)
-	if reflect.DeepEqual(city.Render(types.RenderContext{}).Img, fixed.Render(types.RenderContext{}).Img) {
+	if reflect.DeepEqual(udbRenderValue(city.Render(udbctx.Background(), types.RenderContext{})).Img, udbRenderValue(fixed.Render(udbctx.Background(), types.RenderContext{})).Img) {
 		t.Fatal("rendered city time did not account for daylight saving time")
 	}
 	blinking := NewWorldClockBoard()
-	if err := blinking.Init(json.RawMessage(`{"timezones":["UTC"],"blinkColon":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+	if err := blinking.Init(udbctx.Background(), json.RawMessage(`{"timezones":["UTC"],"blinkColon":true}`), ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
 		t.Fatal(err)
 	}
-	first := blinking.Render(types.RenderContext{})
+	first := udbRenderValue(blinking.Render(udbctx.Background(), types.RenderContext{}))
 	ds.data = ds.data.(time.Time).Add(time.Second)
-	if first.Duration != 500*time.Millisecond || reflect.DeepEqual(first.Img, blinking.Render(types.RenderContext{}).Img) {
+	if first.Duration != 500*time.Millisecond || reflect.DeepEqual(first.Img, udbRenderValue(blinking.Render(udbctx.Background(), types.RenderContext{})).Img) {
 		t.Fatal("blinking colon did not update")
 	}
 }
@@ -152,12 +154,12 @@ func TestWorldClockValidation(t *testing.T) {
 		`{"timezones":[{}]}`, `{"timezones":[{"offset":"America/New_York"}]}`,
 		`{"scrollSpeed":0}`, `{"scrollSpeed":61}`, `{"fontStyle":"bad"}`, `{"colour":"red"}`, `{"padding":-1,"fillScreen":true}`,
 	} {
-		if err := NewWorldClockBoard().Init(json.RawMessage(cfg), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+		if err := NewWorldClockBoard().Init(udbctx.Background(), json.RawMessage(cfg), ds, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
 			t.Errorf("accepted %s", cfg)
 		}
 	}
 	bad := &testDatasource{kind: datasources.CurrentTimeType, data: "bad"}
-	if err := NewWorldClockBoard().Init(nil, bad, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
+	if err := NewWorldClockBoard().Init(udbctx.Background(), nil, bad, types.BoardDimensions{Width: 64, Height: 32}); err == nil {
 		t.Fatal("accepted invalid datasource data")
 	}
 }

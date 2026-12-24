@@ -1,5 +1,7 @@
 package boards
 
+import udbctx "context"
+
 import (
 	"encoding/json"
 	"fmt"
@@ -88,15 +90,12 @@ func (b *ClockDateBoard) GetSupportedDimensions() []types.BoardDimensions {
 	return []types.BoardDimensions{}
 }
 
-// GetType returns the board type (dynamic animation frame generation).
-func (b *ClockDateBoard) GetType() types.BoardType { return types.BoardTypeDynamic }
-
 // GetDatasourceType returns the expected datasource type (CurrentTimeType).
 func (b *ClockDateBoard) GetDatasourceType() string { return datasources.CurrentTimeType }
 
 // Init parses configuration, validates display dimensions, binds the datasource,
 // and computes the dual-line font scales and baseline positions.
-func (b *ClockDateBoard) Init(cfg json.RawMessage, datasource types.Datasource, dimensions types.BoardDimensions) error {
+func (b *ClockDateBoard) Init(_ udbctx.Context, cfg json.RawMessage, datasource types.Datasource, dimensions types.BoardDimensions) error {
 	if datasource == nil || datasource.GetType() != datasources.CurrentTimeType {
 		return fmt.Errorf("clock-date: expected a current-time datasource, got %T", datasource)
 	}
@@ -245,7 +244,7 @@ func (b *ClockDateBoard) Init(cfg json.RawMessage, datasource types.Datasource, 
 
 // Render generates an animation frame containing the two-line clock and date layout.
 // Duration is 500ms when colon blinking or seconds display is active, or 1s otherwise.
-func (b *ClockDateBoard) Render(types.RenderContext) types.AnimationFrame {
+func (b *ClockDateBoard) Render(udbctx.Context, types.RenderContext) (types.AnimationFrame, error) {
 	t := b.datasource.GetData().(time.Time)
 	if b.location != nil {
 		t = t.In(b.location)
@@ -296,7 +295,7 @@ func (b *ClockDateBoard) Render(types.RenderContext) types.AnimationFrame {
 	if b.blinkColon || strings.Contains(b.timeFormat, "05") {
 		dur = 500 * time.Millisecond
 	}
-	return types.AnimationFrame{Img: img, Duration: dur}
+	return types.AnimationFrame{Img: img, Duration: dur}, nil
 }
 
 func (b *ClockDateBoard) buildCache(dimensions types.BoardDimensions) error {
