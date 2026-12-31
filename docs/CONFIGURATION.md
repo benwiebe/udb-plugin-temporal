@@ -185,6 +185,8 @@ Both backends supply `benwiebe/udb-plugin-temporal/calendar-events` and share th
 | `maxEvents` | `10` | Positive cap on events sent to boards after filtering and sorting |
 | `includeAllDay` | `true` | Include all-day events |
 | `excludeFree` | `false` | Exclude events marked free (`TRANSP:TRANSPARENT`) |
+| `excludeFreeOnceStarted` | `false` | Exclude free events from their start time onward |
+| `excludeAllDayOnceStarted` | `false` | Exclude all-day events from their start time onward |
 | `maxDurationSeconds` | Unset | Exclude events longer than this positive number of seconds; events exactly at the limit are included |
 | `timezone` | System local timezone | Interpretation of floating times and all-day dates |
 

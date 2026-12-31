@@ -381,3 +381,33 @@ func TestCalDAVDoesNotFallbackFromMissingCalendarName(t *testing.T) {
 		t.Fatal("silently selected a different calendar")
 	}
 }
+
+func TestExcludeEventsOnceStarted(t *testing.T) {
+	d := newCalendarEventsPollingDatasource()
+	now := time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
+	d.now = func() time.Time { return now }
+	yes := true
+	if err := d.initCommon(calendarEventsPollingConfig{ExcludeFreeOnceStarted: &yes, ExcludeAllDayOnceStarted: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	d.maxEvents = 2
+	d.schedulingEvents = []CalendarEvent{
+		{ID: "free", Free: true, Start: now.Add(time.Minute), End: now.Add(time.Hour)},
+		{ID: "all-day", AllDay: true, Start: now.Add(2 * time.Minute), End: now.Add(time.Hour)},
+		{ID: "busy", Start: now.Add(3 * time.Minute), End: now.Add(time.Hour)},
+	}
+	events := d.GetData().(CalendarEventsData).Events
+	if len(events) != 2 || events[0].ID != "free" || events[1].ID != "all-day" {
+		t.Fatalf("upcoming: %+v", events)
+	}
+	now = now.Add(time.Minute)
+	events = d.GetData().(CalendarEventsData).Events
+	if len(events) != 2 || events[0].ID != "all-day" || events[1].ID != "busy" {
+		t.Fatalf("at start: %+v", events)
+	}
+	now = now.Add(time.Minute)
+	events = d.GetData().(CalendarEventsData).Events
+	if len(events) != 1 || events[0].ID != "busy" {
+		t.Fatalf("all-day started: %+v", events)
+	}
+}

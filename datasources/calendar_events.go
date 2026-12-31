@@ -41,40 +41,44 @@ type CalendarEventsData struct {
 }
 
 type calendarEventsPollingConfig struct {
-	RefreshSeconds     *int   `json:"refreshSeconds"`
-	LookBackDays       *int   `json:"lookBackDays"`
-	LookAheadDays      *int   `json:"lookAheadDays"`
-	MaxEvents          *int   `json:"maxEvents"`
-	IncludeAllDay      *bool  `json:"includeAllDay"`
-	ExcludeFree        *bool  `json:"excludeFree"`
-	MaxDurationSeconds *int   `json:"maxDurationSeconds"`
-	Timezone           string `json:"timezone"`
+	RefreshSeconds           *int   `json:"refreshSeconds"`
+	LookBackDays             *int   `json:"lookBackDays"`
+	LookAheadDays            *int   `json:"lookAheadDays"`
+	MaxEvents                *int   `json:"maxEvents"`
+	IncludeAllDay            *bool  `json:"includeAllDay"`
+	ExcludeFree              *bool  `json:"excludeFree"`
+	ExcludeFreeOnceStarted   *bool  `json:"excludeFreeOnceStarted"`
+	ExcludeAllDayOnceStarted *bool  `json:"excludeAllDayOnceStarted"`
+	MaxDurationSeconds       *int   `json:"maxDurationSeconds"`
+	Timezone                 string `json:"timezone"`
 }
 
 // calendarEventsPollingDatasource provides thread-safe background polling, caching,
 // and change notifications for calendar datasources.
 type calendarEventsPollingDatasource struct {
-	mode             sleepmode.Mode
-	mu               sync.RWMutex
-	data             CalendarEventsData
-	schedulingEvents []CalendarEvent
-	schedulingUntil  time.Time
-	changed          chan struct{}
-	ready            chan struct{}
-	readyOnce        sync.Once
-	cancel           context.CancelFunc
-	done             chan struct{}
-	refreshInterval  time.Duration
-	lookBack         time.Duration
-	lookAhead        time.Duration
-	maxEvents        int
-	includeAllDay    bool
-	excludeFree      bool
-	maxDuration      time.Duration
-	location         *time.Location
-	source           string
-	fetcher          func(context.Context) ([]CalendarEvent, error)
-	now              func() time.Time
+	mode                     sleepmode.Mode
+	mu                       sync.RWMutex
+	data                     CalendarEventsData
+	schedulingEvents         []CalendarEvent
+	schedulingUntil          time.Time
+	changed                  chan struct{}
+	ready                    chan struct{}
+	readyOnce                sync.Once
+	cancel                   context.CancelFunc
+	done                     chan struct{}
+	refreshInterval          time.Duration
+	lookBack                 time.Duration
+	lookAhead                time.Duration
+	maxEvents                int
+	includeAllDay            bool
+	excludeFree              bool
+	excludeFreeOnceStarted   bool
+	excludeAllDayOnceStarted bool
+	maxDuration              time.Duration
+	location                 *time.Location
+	source                   string
+	fetcher                  func(context.Context) ([]CalendarEvent, error)
+	now                      func() time.Time
 }
 
 func newCalendarEventsPollingDatasource() calendarEventsPollingDatasource {
@@ -122,6 +126,12 @@ func (d *calendarEventsPollingDatasource) initCommon(cfg calendarEventsPollingCo
 	if cfg.ExcludeFree != nil {
 		d.excludeFree = *cfg.ExcludeFree
 	}
+	if cfg.ExcludeFreeOnceStarted != nil {
+		d.excludeFreeOnceStarted = *cfg.ExcludeFreeOnceStarted
+	}
+	if cfg.ExcludeAllDayOnceStarted != nil {
+		d.excludeAllDayOnceStarted = *cfg.ExcludeAllDayOnceStarted
+	}
 	if cfg.MaxDurationSeconds != nil {
 		if *cfg.MaxDurationSeconds <= 0 || int64(*cfg.MaxDurationSeconds) > int64((1<<63-1)/time.Second) {
 			return fmt.Errorf("calendar-events: maxDurationSeconds must be > 0 and fit in a time.Duration")
@@ -150,7 +160,21 @@ func (d *calendarEventsPollingDatasource) GetData() any {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	data := d.data
-	data.Events = append([]CalendarEvent(nil), data.Events...)
+	if d.excludeFreeOnceStarted || d.excludeAllDayOnceStarted {
+		data.Events = nil
+		now := d.now()
+		for _, event := range d.schedulingEvents {
+			if d.hiddenOnceStarted(event, now) {
+				continue
+			}
+			data.Events = append(data.Events, event)
+			if len(data.Events) == d.maxEvents {
+				break
+			}
+		}
+	} else {
+		data.Events = append([]CalendarEvent(nil), data.Events...)
+	}
 	return data
 }
 
@@ -261,6 +285,10 @@ func (d *calendarEventsPollingDatasource) signalChanged() {
 	case d.changed <- struct{}{}:
 	default:
 	}
+}
+
+func (d *calendarEventsPollingDatasource) hiddenOnceStarted(event CalendarEvent, now time.Time) bool {
+	return !event.Start.After(now) && ((d.excludeFreeOnceStarted && event.Free) || (d.excludeAllDayOnceStarted && event.AllDay))
 }
 
 func (d *calendarEventsPollingDatasource) filterUpcoming(events []CalendarEvent) []CalendarEvent {

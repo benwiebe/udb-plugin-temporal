@@ -50,6 +50,9 @@ func (d *calendarEventsPollingDatasource) SchedulingFacts() map[string]types.Sch
 	timed := types.SchedulingFact{Value: false, ValidUntil: until}
 	allDay := timed
 	for _, event := range events {
+		if d.hiddenOnceStarted(event, now) {
+			continue
+		}
 		activity := &timed
 		if event.AllDay {
 			activity = &allDay
