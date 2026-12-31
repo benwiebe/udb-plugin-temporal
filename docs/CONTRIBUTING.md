@@ -44,7 +44,7 @@ go work init . ../udb-plugin-library ../udb-plugin-temporal
 Ensure `plugin_imports.go` in `udb-core` imports `udb-plugin-temporal`:
 
 ```go
-import _ "github.com/benwiebe/udb-plugin-temporal"
+import _ "github.com/benwiebe/udb-plugin-temporal/v2"
 ```
 
 ## Building and Testing

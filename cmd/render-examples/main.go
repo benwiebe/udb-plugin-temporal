@@ -17,8 +17,8 @@ import (
 	"time"
 
 	"github.com/benwiebe/udb-plugin-library/types"
-	"github.com/benwiebe/udb-plugin-temporal/boards"
-	"github.com/benwiebe/udb-plugin-temporal/datasources"
+	"github.com/benwiebe/udb-plugin-temporal/v2/boards"
+	"github.com/benwiebe/udb-plugin-temporal/v2/datasources"
 	xdraw "golang.org/x/image/draw"
 )
 

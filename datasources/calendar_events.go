@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/benwiebe/udb-plugin-temporal/internal/sleepmode"
+	"github.com/benwiebe/udb-plugin-temporal/v2/internal/sleepmode"
 
-	"github.com/benwiebe/udb-plugin-temporal/datasources/internal/windowszones"
+	"github.com/benwiebe/udb-plugin-temporal/v2/datasources/internal/windowszones"
 	ical "github.com/emersion/go-ical"
 	"github.com/teambition/rrule-go"
 )

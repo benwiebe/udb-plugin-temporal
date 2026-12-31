@@ -42,9 +42,10 @@ responses to 8 MiB by default. Set datasource `maxBytes` to adjust that limit.
 
 ## Using with UDB
 
-This development branch targets UDB Core 1.0.0 and
-`udb-plugin-library` 1.0.0 or later compatible v1 releases. Use Core's
-`go.work` for development until the coordinated releases are published.
+Release `v2.0.0-rc.1` targets UDB Core `v1.0.0-rc.1` and
+`udb-plugin-library v1.0.0-rc.1`. Use these versions together when testing
+the prerelease. Go builds import `github.com/benwiebe/udb-plugin-temporal/v2`.
+Keep `udb-plugin-temporal` as the plugin ID in UDB configuration.
 
 UDB plugins are compiled directly into the binary. Every temporal board and datasource references the plugin identifier `udb-plugin-temporal`.
 
@@ -53,14 +54,14 @@ UDB plugins are compiled directly into the binary. Every temporal board and data
 Add a blank import to `plugin_imports.go` in your UDB build:
 
 ```go
-import _ "github.com/benwiebe/udb-plugin-temporal"
+import _ "github.com/benwiebe/udb-plugin-temporal/v2"
 ```
 
 Or build UDB using the `PLUGINS` build argument:
 
 ```sh
-temporal_version=$(GOWORK=off go list -m -f '{{.Version}}' github.com/benwiebe/udb-plugin-temporal)
-make build PLUGINS="github.com/benwiebe/udb-plugin-temporal@$temporal_version"
+temporal_version=$(GOWORK=off go list -m -f '{{.Version}}' github.com/benwiebe/udb-plugin-temporal/v2)
+make build PLUGINS="github.com/benwiebe/udb-plugin-temporal/v2@$temporal_version"
 ```
 
 ### 2. Configure Datasources and Boards
@@ -122,7 +123,7 @@ To preview the plugin locally without LED hardware:
 
 1. Clone `udb-core`, `udb-plugin-library`, and `udb-plugin-temporal` side by side.
 2. In `udb-core`, initialize the workspace: `go work init . ../udb-plugin-library ../udb-plugin-temporal`.
-3. In `udb-core/plugin_imports.go`, ensure `import _ "github.com/benwiebe/udb-plugin-temporal"` is present.
+3. In `udb-core/cmd/udb-core/plugin_imports.go`, ensure `import _ "github.com/benwiebe/udb-plugin-temporal/v2"` is present.
 4. Build UDB: `cd ../udb-core && make build`.
 5. Run UDB from `udb-plugin-temporal`:
    ```sh

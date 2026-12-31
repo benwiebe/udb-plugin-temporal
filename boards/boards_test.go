@@ -17,7 +17,7 @@ import (
 
 	"github.com/benwiebe/udb-plugin-library/fonts"
 	"github.com/benwiebe/udb-plugin-library/types"
-	"github.com/benwiebe/udb-plugin-temporal/datasources"
+	"github.com/benwiebe/udb-plugin-temporal/v2/datasources"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )

@@ -7,8 +7,8 @@ package udb_plugin_temporal
 import (
 	udb_plugin_library "github.com/benwiebe/udb-plugin-library"
 	"github.com/benwiebe/udb-plugin-library/types"
-	"github.com/benwiebe/udb-plugin-temporal/boards"
-	"github.com/benwiebe/udb-plugin-temporal/datasources"
+	"github.com/benwiebe/udb-plugin-temporal/v2/boards"
+	"github.com/benwiebe/udb-plugin-temporal/v2/datasources"
 )
 
 // UdbPluginTemporal implements the types.Plugin interface, registering all
