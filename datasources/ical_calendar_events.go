@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -100,8 +103,8 @@ func (d *ICalCalendarEventsDatasource) Init(_ context.Context, cfg json.RawMessa
 		return fmt.Errorf("ical-calendar-events: url or path is required")
 	}
 	if parsed.MaxBytes != nil {
-		if *parsed.MaxBytes <= 0 {
-			return fmt.Errorf("ical-calendar-events: maxBytes must be > 0")
+		if *parsed.MaxBytes <= 0 || *parsed.MaxBytes == math.MaxInt64 {
+			return fmt.Errorf("ical-calendar-events: maxBytes must be between 1 and %d", math.MaxInt64-1)
 		}
 		d.maxBytes = *parsed.MaxBytes
 	}
@@ -121,7 +124,7 @@ func (d *ICalCalendarEventsDatasource) fetchEvents(ctx context.Context) ([]Calen
 	if modified {
 		cal, err := ical.NewDecoder(bytes.NewReader(body)).Decode()
 		if err != nil {
-			return nil, fmt.Errorf("ical-calendar-events: decode %q: %w", d.source, err)
+			return nil, fmt.Errorf("ical-calendar-events: invalid iCalendar data")
 		}
 		d.calendar = cal
 		// Only acknowledge a version after it has been read and parsed successfully.
@@ -133,14 +136,14 @@ func (d *ICalCalendarEventsDatasource) fetchEvents(ctx context.Context) ([]Calen
 	}
 
 	windowStart, windowEnd := d.queryWindow()
-	return convertICalCalendar(d.calendar, d.location, windowStart, windowEnd), nil
+	return convertICalCalendar(d.calendar, d.location, windowStart, windowEnd)
 }
 
 func (d *ICalCalendarEventsDatasource) readSource(ctx context.Context) ([]byte, bool, error) {
 	if strings.HasPrefix(d.sourceURL, "http://") || strings.HasPrefix(d.sourceURL, "https://") {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, d.sourceURL, nil)
 		if err != nil {
-			return nil, false, fmt.Errorf("ical-calendar-events: create request: %w", err)
+			return nil, false, fmt.Errorf("ical-calendar-events: could not create HTTP request")
 		}
 		if d.etag != "" {
 			req.Header.Set("If-None-Match", d.etag)
@@ -150,21 +153,27 @@ func (d *ICalCalendarEventsDatasource) readSource(ctx context.Context) ([]byte, 
 		}
 		resp, err := d.client.Do(req)
 		if err != nil {
-			return nil, false, fmt.Errorf("ical-calendar-events: fetch %q: %w", d.source, err)
+			// HTTP client errors can contain private feed URLs, including
+			// redirect destinations, paths and query tokens.
+			var networkError net.Error
+			if errors.As(err, &networkError) && networkError.Timeout() {
+				return nil, false, fmt.Errorf("ical-calendar-events: HTTP request timed out")
+			}
+			return nil, false, fmt.Errorf("ical-calendar-events: HTTP request failed")
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode == http.StatusNotModified {
 			return nil, false, nil
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, false, fmt.Errorf("ical-calendar-events: fetch %q: status %s", d.source, resp.Status)
+			return nil, false, fmt.Errorf("ical-calendar-events: HTTP status %d", resp.StatusCode)
 		}
 		if resp.ContentLength > d.maxBytes && d.maxBytes > 0 {
-			return nil, false, fmt.Errorf("ical-calendar-events: payload exceeds maxBytes limit of %d", d.maxBytes)
+			return nil, false, calendarBodyTooLarge(d.maxBytes)
 		}
 		body, err := readLimited(resp.Body, d.maxBytes)
 		if err != nil {
-			return nil, false, fmt.Errorf("ical-calendar-events: read %q: %w", d.source, err)
+			return nil, false, err
 		}
 		d.pendingETag = resp.Header.Get("ETag")
 		d.pendingLastModified = resp.Header.Get("Last-Modified")
@@ -213,10 +222,14 @@ func readLimited(r io.Reader, maxBytes int64) ([]byte, error) {
 
 	body, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("could not read calendar payload")
 	}
 	if int64(len(body)) > maxBytes {
-		return nil, fmt.Errorf("calendar payload exceeds maxBytes limit of %d", maxBytes)
+		return nil, calendarBodyTooLarge(maxBytes)
 	}
 	return body, nil
+}
+
+func calendarBodyTooLarge(maxBytes int64) error {
+	return fmt.Errorf("calendar payload exceeds maxBytes limit of %d", maxBytes)
 }

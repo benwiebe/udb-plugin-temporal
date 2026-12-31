@@ -326,6 +326,20 @@ func TestDateFitsLongerDatesAndUpdatesAtMidnight(t *testing.T) {
 	}
 }
 
+func TestDateFrameBeforeSkippedMidnight(t *testing.T) {
+	now := time.Date(2024, 9, 8, 3, 59, 59, 0, time.UTC)
+	ds := &testDatasource{kind: datasources.CurrentTimeType, data: now}
+	board := NewDateBoard()
+	cfg := json.RawMessage(`{"timezone":"America/Santiago"}`)
+	if err := board.Init(t.Context(), cfg, ds, types.BoardDimensions{Width: 64, Height: 32}); err != nil {
+		t.Fatal(err)
+	}
+	frame, err := board.Render(t.Context(), types.RenderContext{Now: now})
+	if err != nil || frame.Duration <= 0 || frame.Duration > time.Second {
+		t.Fatalf("frame before midnight transition: duration %s, err %v", frame.Duration, err)
+	}
+}
+
 func assertPadding(t *testing.T, img image.Image, padding int, background color.Color) {
 	t.Helper()
 	bg := color.RGBAModel.Convert(background)

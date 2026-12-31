@@ -114,7 +114,10 @@ func TestCalendarOverridesAndCancellation(t *testing.T) {
 		"BEGIN:VEVENT\r\nUID:daily\r\nRECURRENCE-ID:20300103T090000Z\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n"+
 		"BEGIN:VEVENT\r\nUID:cancelled\r\nDTSTART:20300102T150000Z\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\n")
 	start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
-	events := convertICalCalendar(cal, time.UTC, start, start.AddDate(0, 0, 4))
+	events, err := convertICalCalendar(cal, time.UTC, start, start.AddDate(0, 0, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(events) != 2 {
 		t.Fatalf("expected original and moved occurrence, got %+v", events)
 	}
@@ -130,7 +133,10 @@ func TestRecurrenceDateLists(t *testing.T) {
 		t.Run(rule, func(t *testing.T) {
 			cal := decodeCalendar(t, "BEGIN:VEVENT\r\nUID:dates\r\nDTSTART:20300101T090000Z\r\nDTEND:20300101T100000Z\r\n"+rule+"RDATE:20300104T090000Z,20300105T090000Z\r\nEXDATE:20300102T090000Z,20300103T090000Z\r\nEND:VEVENT\r\n")
 			start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
-			events := convertICalCalendar(cal, time.UTC, start, start.AddDate(0, 0, 6))
+			events, err := convertICalCalendar(cal, time.UTC, start, start.AddDate(0, 0, 6))
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(events) != 3 {
 				t.Fatalf("expected DTSTART and two RDATEs, got %+v", events)
 			}
@@ -145,7 +151,10 @@ func TestAllDayRecurrenceUsesCalendarDaysAcrossDST(t *testing.T) {
 	}
 	cal := decodeCalendar(t, "BEGIN:VEVENT\r\nUID:day\r\nDTSTART;VALUE=DATE:20260307\r\nRRULE:FREQ=DAILY;COUNT=3\r\nEND:VEVENT\r\n")
 	start := time.Date(2026, 3, 7, 0, 0, 0, 0, loc)
-	events := convertICalCalendar(cal, loc, start, start.AddDate(0, 0, 3))
+	events, err := convertICalCalendar(cal, loc, start, start.AddDate(0, 0, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(events) != 3 {
 		t.Fatalf("events: %+v", events)
 	}
@@ -158,7 +167,10 @@ func TestAllDayRecurrenceUsesCalendarDaysAcrossDST(t *testing.T) {
 		t.Fatal("DST day should last 23 hours")
 	}
 	cal = decodeCalendar(t, "BEGIN:VEVENT\r\nUID:duration\r\nDTSTART;VALUE=DATE:20260308\r\nDURATION:P1D\r\nEND:VEVENT\r\n")
-	events = convertICalCalendar(cal, loc, start, start.AddDate(0, 0, 3))
+	events, err = convertICalCalendar(cal, loc, start, start.AddDate(0, 0, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(events) != 1 || events[0].End.Hour() != 0 || events[0].End.Sub(events[0].Start) != 23*time.Hour {
 		t.Fatalf("explicit all-day duration crossed midnight: %+v", events)
 	}
@@ -377,7 +389,7 @@ func TestCalDAVDoesNotFallbackFromMissingCalendarName(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("calendar did not report failure")
 	}
-	if ds.calendarPath != "" || !strings.Contains(ds.GetData().(CalendarEventsData).LastError, "Missing") {
+	if ds.calendarPath != "" || !strings.Contains(ds.GetData().(CalendarEventsData).LastError, "named calendar not found") {
 		t.Fatal("silently selected a different calendar")
 	}
 }

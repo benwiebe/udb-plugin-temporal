@@ -6,7 +6,7 @@
       "config": {
         "endpoint": "https://cal.example.com/dav/", "calendarName": "Personal",
         "username": "alice", "password": "replace-with-app-password",
-        "timezone": "America/Toronto", "refreshSeconds": 300, "lookBackDays": 1, "lookAheadDays": 14, "maxEvents": 10
+        "timezone": "America/Toronto", "refreshSeconds": 300, "lookBackDays": 1, "lookAheadDays": 14, "maxEvents": 10, "maxBytes": 8388608
       }
     }
   ],

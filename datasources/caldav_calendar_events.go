@@ -1,9 +1,12 @@
 package datasources
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -28,6 +31,7 @@ import (
 //   - maxEvents: maximum number of events retained in memory (default 10).
 //   - includeAllDay: whether to include all-day calendar events (default true).
 //   - timezone: IANA timezone identifier for formatting (default system local).
+//   - maxBytes: maximum allowed response body size per request (default 8 MiB).
 type CalDAVCalendarEventsDatasource struct {
 	calendarEventsPollingDatasource
 	client       *caldav.Client
@@ -36,12 +40,14 @@ type CalDAVCalendarEventsDatasource struct {
 	endpoint     string
 	username     string
 	password     string
+	maxBytes     int64
 }
 
 // NewCalDAVCalendarEventsDatasource constructs an uninitialized CalDAVCalendarEventsDatasource.
 func NewCalDAVCalendarEventsDatasource() *CalDAVCalendarEventsDatasource {
 	return &CalDAVCalendarEventsDatasource{
 		calendarEventsPollingDatasource: newCalendarEventsPollingDatasource(),
+		maxBytes:                        8 << 20,
 	}
 }
 
@@ -68,6 +74,7 @@ func (d *CalDAVCalendarEventsDatasource) Init(_ context.Context, cfg json.RawMes
 		CalendarName string `json:"calendarName"`
 		Username     string `json:"username"`
 		Password     string `json:"password"`
+		MaxBytes     *int64 `json:"maxBytes"`
 		calendarEventsPollingConfig
 	}
 	if len(cfg) > 0 {
@@ -87,6 +94,13 @@ func (d *CalDAVCalendarEventsDatasource) Init(_ context.Context, cfg json.RawMes
 		return fmt.Errorf("caldav-calendar-events: calendarPath or calendarName is required")
 	}
 
+	if parsed.MaxBytes != nil {
+		if *parsed.MaxBytes <= 0 || *parsed.MaxBytes == math.MaxInt64 {
+			return fmt.Errorf("caldav-calendar-events: maxBytes must be between 1 and %d", math.MaxInt64-1)
+		}
+		d.maxBytes = *parsed.MaxBytes
+	}
+
 	if err := d.initCommon(parsed.calendarEventsPollingConfig); err != nil {
 		return err
 	}
@@ -102,14 +116,14 @@ func (d *CalDAVCalendarEventsDatasource) Init(_ context.Context, cfg json.RawMes
 }
 
 func (d *CalDAVCalendarEventsDatasource) Start(ctx context.Context) error {
-	httpClient := webdav.HTTPClient(&http.Client{Timeout: 15 * time.Second})
+	httpClient := webdav.HTTPClient(&boundedCalDAVClient{client: &http.Client{Timeout: 15 * time.Second}, maxBytes: d.maxBytes})
 	if d.username != "" || d.password != "" {
 		httpClient = webdav.HTTPClientWithBasicAuth(httpClient, d.username, d.password)
 	}
 
 	client, err := caldav.NewClient(httpClient, d.endpoint)
 	if err != nil {
-		return fmt.Errorf("caldav-calendar-events: create client: %w", err)
+		return fmt.Errorf("caldav-calendar-events: could not create client")
 	}
 	d.client = client
 
@@ -160,7 +174,7 @@ func (d *CalDAVCalendarEventsDatasource) fetchEvents(ctx context.Context) ([]Cal
 
 	objects, err := d.client.QueryCalendar(ctx, d.calendarPath, query)
 	if err != nil {
-		return nil, fmt.Errorf("caldav-calendar-events: query %q: %w", d.calendarPath, err)
+		return nil, fmt.Errorf("caldav-calendar-events: calendar query failed")
 	}
 
 	events := make([]CalendarEvent, 0, len(objects))
@@ -168,7 +182,14 @@ func (d *CalDAVCalendarEventsDatasource) fetchEvents(ctx context.Context) ([]Cal
 		if object.Data == nil {
 			continue
 		}
-		events = append(events, convertICalCalendar(object.Data, d.location, start, end)...)
+		converted, err := convertICalCalendar(object.Data, d.location, start, end)
+		if err != nil {
+			return nil, err
+		}
+		if len(events)+len(converted) > maxCalendarOccurrences {
+			return nil, fmt.Errorf("caldav-calendar-events: calendar exceeds %d events in the query window", maxCalendarOccurrences)
+		}
+		events = append(events, converted...)
 	}
 	return events, nil
 }
@@ -176,15 +197,15 @@ func (d *CalDAVCalendarEventsDatasource) fetchEvents(ctx context.Context) ([]Cal
 func (d *CalDAVCalendarEventsDatasource) resolveCalendarPath(ctx context.Context) (string, error) {
 	principal, err := d.client.FindCurrentUserPrincipal(ctx)
 	if err != nil {
-		return "", fmt.Errorf("caldav-calendar-events: find current user principal: %w", err)
+		return "", fmt.Errorf("caldav-calendar-events: could not find current user principal")
 	}
 	homeSet, err := d.client.FindCalendarHomeSet(ctx, principal)
 	if err != nil {
-		return "", fmt.Errorf("caldav-calendar-events: find calendar home set: %w", err)
+		return "", fmt.Errorf("caldav-calendar-events: could not find calendar home set")
 	}
 	calendars, err := d.client.FindCalendars(ctx, homeSet)
 	if err != nil {
-		return "", fmt.Errorf("caldav-calendar-events: list calendars: %w", err)
+		return "", fmt.Errorf("caldav-calendar-events: could not list calendars")
 	}
 
 	for _, calendar := range calendars {
@@ -193,7 +214,7 @@ func (d *CalDAVCalendarEventsDatasource) resolveCalendarPath(ctx context.Context
 		}
 	}
 	if d.calendarName != "" {
-		return "", fmt.Errorf("caldav-calendar-events: calendar %q not found or does not support events", d.calendarName)
+		return "", fmt.Errorf("caldav-calendar-events: named calendar not found or does not support events")
 	}
 	for _, calendar := range calendars {
 		if supportsEventComponent(calendar.SupportedComponentSet) {
@@ -213,4 +234,29 @@ func supportsEventComponent(components []string) bool {
 		}
 	}
 	return false
+}
+
+// boundedCalDAVClient limits decompressed response bodies for both discovery
+// and calendar queries, before the WebDAV client parses them.
+type boundedCalDAVClient struct {
+	client   *http.Client
+	maxBytes int64
+}
+
+func (c *boundedCalDAVClient) Do(req *http.Request) (*http.Response, error) {
+	response, err := c.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	originalBody := response.Body
+	defer originalBody.Close()
+	if response.ContentLength > c.maxBytes {
+		return nil, calendarBodyTooLarge(c.maxBytes)
+	}
+	body, err := readLimited(response.Body, c.maxBytes)
+	if err != nil {
+		return nil, err
+	}
+	response.Body = io.NopCloser(bytes.NewReader(body))
+	return response, nil
 }

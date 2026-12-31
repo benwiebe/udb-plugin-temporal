@@ -13,6 +13,7 @@ import (
 	"github.com/benwiebe/udb-plugin-library/fonts"
 	"github.com/benwiebe/udb-plugin-library/types"
 	"golang.org/x/image/font"
+	"golang.org/x/image/math/fixed"
 )
 
 // resolveInnerRect calculates the drawable inner rectangle by applying user-defined
@@ -68,17 +69,32 @@ func truncateText(face font.Face, text string, maxWidth int) string {
 	if font.MeasureString(face, text).Ceil() <= maxWidth {
 		return text
 	}
-	runes := []rune(text)
-	for len(runes) > 0 {
-		runes = runes[:len(runes)-1]
-		if shortened := string(runes) + "..."; font.MeasureString(face, shortened).Ceil() <= maxWidth {
-			return shortened
+	const ellipsis = "..."
+	ellipsisWidth := font.MeasureString(face, ellipsis)
+	limit := fixed.I(maxWidth)
+	if ellipsisWidth > limit {
+		return ""
+	}
+	var width fixed.Int26_6
+	var previous rune
+	end := 0
+	for offset, current := range text {
+		if offset != 0 {
+			width += face.Kern(previous, current)
 		}
+		advance, _ := face.GlyphAdvance(current)
+		width += advance
+		if width+face.Kern(current, '.')+ellipsisWidth > limit {
+			break
+		}
+		end = offset + utf8.RuneLen(current)
+		if current == utf8.RuneError {
+			_, size := utf8.DecodeRuneInString(text[offset:])
+			end = offset + size
+		}
+		previous = current
 	}
-	if font.MeasureString(face, "...").Ceil() <= maxWidth {
-		return "..."
-	}
-	return ""
+	return text[:end] + ellipsis
 }
 
 // Month names, weekdays and unpadded days vary in length. Size against a full

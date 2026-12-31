@@ -33,7 +33,18 @@ Calendar datasources poll no more often than every 30 minutes during scheduled d
 | `ical-calendar-events` | Polling / Cache | Fetches local `.ics` files or remote HTTP(S)/webcal iCalendar feeds. |
 | `caldav-calendar-events` | Polling / Cache | Connects to remote CalDAV servers with calendar discovery and expansion. |
 
+Calendar feeds support Windows timezone names using their primary IANA
+locations. Hourly and coarser recurrence rules are expanded within bounded
+scan and occurrence limits. If a rule exceeds those limits, the refresh
+reports an error and keeps the last usable snapshot. Each snapshot is
+limited to 8192 occurrences in its query window. CalDAV requests limit
+responses to 8 MiB by default. Set datasource `maxBytes` to adjust that limit.
+
 ## Using with UDB
+
+This development branch targets UDB Core 1.0.0 and
+`udb-plugin-library` 1.0.0 or later compatible v1 releases. Use Core's
+`go.work` for development until the coordinated releases are published.
 
 UDB plugins are compiled directly into the binary. Every temporal board and datasource references the plugin identifier `udb-plugin-temporal`.
 
@@ -48,7 +59,8 @@ import _ "github.com/benwiebe/udb-plugin-temporal"
 Or build UDB using the `PLUGINS` build argument:
 
 ```sh
-make build PLUGINS="github.com/benwiebe/udb-plugin-temporal@v1.2.0"
+temporal_version=$(GOWORK=off go list -m -f '{{.Version}}' github.com/benwiebe/udb-plugin-temporal)
+make build PLUGINS="github.com/benwiebe/udb-plugin-temporal@$temporal_version"
 ```
 
 ### 2. Configure Datasources and Boards

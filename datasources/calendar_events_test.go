@@ -3,8 +3,12 @@
 package datasources
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	ical "github.com/emersion/go-ical"
 )
 
 func TestICalCalendarEventsDatasource_ParsesTimedAndAllDayEvents(t *testing.T) {
@@ -23,6 +29,7 @@ func TestICalCalendarEventsDatasource_ParsesTimedAndAllDayEvents(t *testing.T) {
 	}
 
 	ds := NewICalCalendarEventsDatasource()
+	ds.now = func() time.Time { return time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC) }
 	cfg, _ := json.Marshal(map[string]any{"path": path})
 	if err := ds.Init(context.Background(), cfg); err != nil {
 		t.Fatalf("Init: %v", err)
@@ -210,5 +217,105 @@ func TestSupportsEventComponent(t *testing.T) {
 	}
 	if supportsEventComponent([]string{"VTODO"}) {
 		t.Fatal("did not expect non-VEVENT component set to match")
+	}
+}
+
+type calendarRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f calendarRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestICalRefreshDoesNotLogPrivateURL(t *testing.T) {
+	const secret = "private-feed-token"
+	ds := NewICalCalendarEventsDatasource()
+	if err := ds.Init(t.Context(), json.RawMessage(`{"url":"https://user:password@calendar.example/private-feed-token?token=secret-query"}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		transport calendarRoundTripper
+	}{
+		{"request", func(request *http.Request) (*http.Response, error) {
+			return nil, errors.New("could not fetch " + request.URL.String())
+		}},
+		{"status", func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusForbidden, Status: "403 " + secret, Body: http.NoBody}, nil
+		}},
+		{"decode", func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(secret))}, nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log bytes.Buffer
+			original := slog.Default()
+			t.Cleanup(func() { slog.SetDefault(original) })
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			ds.client.Transport = tc.transport
+			if err := ds.refresh(t.Context()); err == nil {
+				t.Fatal("refresh unexpectedly succeeded")
+			}
+			if !strings.Contains(log.String(), "calendar refresh failed") {
+				t.Fatal("refresh failure was not logged")
+			}
+			for _, sensitive := range []string{secret, "password", "secret-query"} {
+				if strings.Contains(log.String(), sensitive) || strings.Contains(ds.GetData().(CalendarEventsData).LastError, sensitive) {
+					t.Fatalf("private URL data appeared in refresh diagnostics")
+				}
+			}
+		})
+	}
+}
+
+func TestBoundedCalDAVClientRejectsOversizedBody(t *testing.T) {
+	client := &boundedCalDAVClient{maxBytes: 4, client: &http.Client{Transport: calendarRoundTripper(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusMultiStatus, ContentLength: -1, Body: io.NopCloser(strings.NewReader("12345"))}, nil
+	})}}
+	request, err := http.NewRequestWithContext(t.Context(), "REPORT", "https://calendar.example", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Do(request); err == nil || !strings.Contains(err.Error(), "maxBytes") {
+		t.Fatalf("expected oversized response failure, got %v", err)
+	}
+}
+
+func TestOutlookWindowsTimezone(t *testing.T) {
+	calendar, err := ical.NewDecoder(strings.NewReader(strings.Join([]string{
+		"BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:windows-zone",
+		"DTSTART;TZID=Eastern Standard Time:20300701T100000",
+		"DTEND;TZID=Eastern Standard Time:20300701T110000",
+		"RRULE:FREQ=DAILY;COUNT=3",
+		"EXDATE;TZID=Eastern Standard Time:20300702T100000",
+		"END:VEVENT", "END:VCALENDAR", "",
+	}, "\r\n"))).Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2030, 7, 1, 0, 0, 0, 0, time.UTC)
+	events, err := convertICalCalendar(calendar, time.UTC, start, start.AddDate(0, 0, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || !events[0].Start.Equal(start.Add(14*time.Hour)) ||
+		!events[1].Start.Equal(start.Add(48*time.Hour+14*time.Hour)) ||
+		events[0].End.Sub(events[0].Start) != time.Hour {
+		t.Fatalf("Windows timezone recurrence = %+v", events)
+	}
+}
+
+func TestCalendarSkipsSubHourlyRecurrence(t *testing.T) {
+	calendar, err := ical.NewDecoder(strings.NewReader(strings.Join([]string{
+		"BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:secondly",
+		"DTSTART:20200101T000000Z", "RRULE:FREQ=SECONDLY",
+		"END:VEVENT", "END:VCALENDAR", "",
+	}, "\r\n"))).Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := calendar.Events()[0]
+	start := time.Date(2030, 7, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := convertICalEvent(event, time.UTC, start, start.AddDate(0, 0, 30)); err == nil {
+		t.Fatal("unbounded secondly recurrence was accepted")
 	}
 }

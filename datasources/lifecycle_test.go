@@ -75,9 +75,9 @@ func TestCalendarBackoffResetsAfterRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		synctest.Wait()
-		time.Sleep(40 * time.Second)
+		time.Sleep(25 * time.Second)
 		synctest.Wait()
-		want := []time.Duration{0, 10 * time.Second, 30 * time.Second, 40 * time.Second}
+		want := []time.Duration{0, 5 * time.Second, 15 * time.Second, 25 * time.Second}
 		if len(attempts) != len(want) {
 			t.Fatalf("got %d attempts, want %d", len(attempts), len(want))
 		}

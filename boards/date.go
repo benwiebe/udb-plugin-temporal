@@ -169,8 +169,8 @@ func (b *DateBoard) Init(_ udbctx.Context, cfg json.RawMessage, datasource types
 }
 
 // Render produces an animation frame displaying the current date.
-// Duration is calculated to expire at local midnight or after 1 second max,
-// ensuring the date promptly flips over at midnight.
+// Duration expires at local midnight or after one minute. When a timezone
+// transition skips midnight, refresh promptly around the transition.
 func (b *DateBoard) Render(udbctx.Context, types.RenderContext) (types.AnimationFrame, error) {
 	t := b.datasource.GetData().(time.Time)
 	if b.location != nil {
@@ -199,7 +199,11 @@ func (b *DateBoard) Render(udbctx.Context, types.RenderContext) (types.Animation
 	d.DrawString(dateStr)
 
 	nextMidnight := time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, t.Location())
-	return types.AnimationFrame{Img: img, Duration: min(time.Minute, nextMidnight.Sub(t))}, nil
+	duration := min(time.Minute, nextMidnight.Sub(t))
+	if duration <= 0 {
+		duration = time.Second
+	}
+	return types.AnimationFrame{Img: img, Duration: duration}, nil
 }
 
 func (b *DateBoard) buildCache(dimensions types.BoardDimensions) error {

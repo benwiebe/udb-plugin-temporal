@@ -4,8 +4,11 @@ package datasources
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/benwiebe/udb-plugin-temporal/internal/sleepmode"
 
+	"github.com/benwiebe/udb-plugin-temporal/datasources/internal/windowszones"
 	ical "github.com/emersion/go-ical"
 	"github.com/teambition/rrule-go"
 )
@@ -198,7 +202,9 @@ func (d *calendarEventsPollingDatasource) Start(ctx context.Context) error {
 		for {
 			if err := d.refresh(ctx); err != nil {
 				failures++
-				if failures > 1 {
+				if failures == 1 {
+					delay = min(d.refreshInterval, 5*time.Second)
+				} else {
 					if delay > maxDelay/2 {
 						delay = maxDelay
 					} else {
@@ -338,10 +344,17 @@ func calendarEventsEqual(a, b []CalendarEvent) bool {
 	return true
 }
 
+const maxCalendarOccurrences = 8192
+
+var errRecurrenceLimit = errors.New("calendar recurrence exceeds safe expansion limits")
+
 // convertICalCalendar converts parsed iCalendar components into normalized CalendarEvent structs,
 // handling recurring events, timezone conversions, RECURRENCE-ID overrides, and cancellations.
-func convertICalCalendar(cal *ical.Calendar, location *time.Location, windowStart, windowEnd time.Time) []CalendarEvent {
+func convertICalCalendar(cal *ical.Calendar, location *time.Location, windowStart, windowEnd time.Time) ([]CalendarEvent, error) {
 	rawEvents := cal.Events()
+	for i := range rawEvents {
+		rawEvents[i] = normalizeWindowsEventZones(rawEvents[i])
+	}
 	// Detached RECURRENCE-ID components replace (or cancel) a single occurrence.
 	overrides := make(map[string]ical.Event)
 	cancelledSeries := make(map[string]bool)
@@ -356,21 +369,39 @@ func convertICalCalendar(cal *ical.Calendar, location *time.Location, windowStar
 			cancelledSeries[uid] = true
 		}
 	}
-	out := make([]CalendarEvent, 0, len(rawEvents))
+	out := make([]CalendarEvent, 0, min(len(rawEvents), maxCalendarOccurrences))
+	appendEvents := func(events []CalendarEvent) error {
+		for _, event := range events {
+			if (!windowStart.IsZero() && event.End.Before(windowStart)) ||
+				(!windowEnd.IsZero() && event.Start.After(windowEnd)) {
+				continue
+			}
+			if len(out) == maxCalendarOccurrences {
+				return fmt.Errorf("calendar exceeds %d events in the query window", maxCalendarOccurrences)
+			}
+			out = append(out, event)
+		}
+		return nil
+	}
 	for _, rawEvent := range rawEvents {
 		uid, _ := rawEvent.Props.Text(ical.PropUID)
 		if rawEvent.Props.Get(ical.PropRecurrenceID) != nil || cancelledSeries[uid] {
 			continue
 		}
 		events, err := convertICalEvent(rawEvent, location, windowStart, windowEnd)
+		if errors.Is(err, errRecurrenceLimit) {
+			return nil, err
+		}
 		if err != nil {
 			slog.Warn("skipping invalid calendar event", "uid", uid, "err", err)
 			continue
 		}
-		for _, event := range events {
-			if _, overridden := overrides[occurrenceID(uid, event.Start)]; !overridden {
-				out = append(out, event)
-			}
+		events = slices.DeleteFunc(events, func(event CalendarEvent) bool {
+			_, overridden := overrides[occurrenceID(uid, event.Start)]
+			return overridden
+		})
+		if err := appendEvents(events); err != nil {
+			return nil, err
 		}
 	}
 	for id, raw := range overrides {
@@ -379,16 +410,58 @@ func convertICalCalendar(cal *ical.Calendar, location *time.Location, windowStar
 			continue
 		}
 		events, err := convertICalEvent(raw, location, windowStart, windowEnd)
+		if errors.Is(err, errRecurrenceLimit) {
+			return nil, err
+		}
 		if err != nil {
 			slog.Warn("skipping invalid calendar override", "uid", uid, "err", err)
 			continue
 		}
-		for _, event := range events {
-			event.ID = id
-			out = append(out, event)
+		for i := range events {
+			events[i].ID = id
+		}
+		if err := appendEvents(events); err != nil {
+			return nil, err
 		}
 	}
-	return out
+	return out, nil
+}
+
+// Normalize before matching detached recurrence overrides and interpreting event
+// spans. Copy changed properties so a refresh never modifies the cached calendar.
+func normalizeWindowsEventZones(event ical.Event) ical.Event {
+	var normalized ical.Props
+	for _, name := range [...]string{
+		ical.PropDateTimeStart, ical.PropDateTimeEnd, ical.PropRecurrenceID,
+		ical.PropRecurrenceDates, ical.PropExceptionDates,
+	} {
+		props := event.Props[name]
+		var replacement []ical.Prop
+		for i, prop := range props {
+			iana := windowszones.IANA(prop.Params.Get(ical.PropTimezoneID))
+			if iana == "" {
+				continue
+			}
+			if replacement == nil {
+				replacement = slices.Clone(props)
+			}
+			prop.Params = maps.Clone(prop.Params)
+			prop.Params.Set(ical.PropTimezoneID, iana)
+			replacement[i] = prop
+		}
+		if replacement != nil {
+			if normalized == nil {
+				normalized = maps.Clone(event.Props)
+			}
+			normalized[name] = replacement
+		}
+	}
+	if normalized != nil {
+		component := *event.Component
+		component.Props = normalized
+		event.Component = &component
+	}
+	return event
 }
 
 func eventCancelled(event ical.Event) bool {
@@ -471,9 +544,25 @@ func convertICalEvent(rawEvent ical.Event, location *time.Location, windowStart,
 	if allDay {
 		recurrenceStart = windowStart.AddDate(0, 0, -dayCount)
 	}
-	occurrences := recurrenceSet.Between(recurrenceStart, windowEnd, true)
-	events := make([]CalendarEvent, 0, len(occurrences))
-	for _, occurrence := range occurrences {
+	// Bound both historical iteration and the number of retained occurrences.
+	const maxScanned = 100_000
+	const maxOccurrences = 2048
+	next := recurrenceSet.Iterator()
+	var events []CalendarEvent
+	for scanned := 0; ; scanned++ {
+		if scanned == maxScanned {
+			return nil, fmt.Errorf("%w: too many historical instances", errRecurrenceLimit)
+		}
+		occurrence, ok := next()
+		if !ok || occurrence.After(windowEnd) {
+			break
+		}
+		if occurrence.Before(recurrenceStart) {
+			continue
+		}
+		if len(events) == maxOccurrences {
+			return nil, fmt.Errorf("%w: too many occurrences in the query window", errRecurrenceLimit)
+		}
 		expanded := event
 		expanded.Start = occurrence
 		expanded.End = occurrence.Add(duration)
@@ -507,6 +596,9 @@ func calendarRecurrenceSet(event ical.Event, start time.Time, location *time.Loc
 		options, err := rrule.StrToROptionInLocation(ruleProp.Value, start.Location())
 		if err != nil {
 			return nil, err
+		}
+		if options.Freq == rrule.SECONDLY || options.Freq == rrule.MINUTELY {
+			return nil, fmt.Errorf("%w: frequencies below hourly are unsupported", errRecurrenceLimit)
 		}
 		options.Dtstart = start
 		rule, err := rrule.NewRRule(*options)
